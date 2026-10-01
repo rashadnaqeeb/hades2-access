@@ -1,0 +1,14 @@
+[package]
+name = "hades2access-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Hades 2 Access shared native core: capabilities the Lua mod calls into. Holds no game behavior."
+
+[lib]
+name = "hades2access_core"
+
+[features]
+# The development server (docs/architecture.md, "Dev server"). Development
+# deploys enable it; player builds must not.
+devserver = []

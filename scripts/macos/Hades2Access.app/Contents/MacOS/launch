@@ -1,0 +1,47 @@
+#!/bin/bash
+# Development launcher for Hades 2 Access.
+#
+# Steam on macOS does not accept "NAME=value %command%" launch options: it runs
+# the first word as the program. So the Steam launch option is this app
+# followed by %command%:
+#   /Users/<you>/Documents/hades2/scripts/macos/Hades2Access.app %command%
+# Steam then passes the game's .app path and its arguments to us. We add our
+# dylib to DYLD_INSERT_LIBRARIES (keeping anything Steam already put there)
+# and exec the real game binary, so the process Steam tracks becomes the game.
+# No game file is modified.
+
+data="$HOME/Library/Application Support/Supergiant Games/Hades II"
+[ -d "$data" ] || data="$HOME"
+log="$data/hades2access-launcher.log"
+
+# Deployed by scripts/macos/deploy.sh. Not under ~/Documents: macOS privacy
+# protection blocks the game from reading there and dyld aborts the launch.
+dylib="${HADES2ACCESS_DYLIB:-$HOME/Library/Application Support/Hades2Access/libhades2access.dylib}"
+
+{
+	echo "launcher started $(date '+%Y-%m-%d %H:%M:%S')"
+	echo "argument count $#"
+	for arg in "$@"; do echo "argument: $arg"; done
+	echo "dylib: $dylib"
+} > "$log" 2>&1
+
+game_app="$1"
+shift
+exe="$game_app/Contents/MacOS/Hades II"
+if [ ! -x "$exe" ]; then
+	echo "game executable not found at: $exe" >> "$log"
+	exit 1
+fi
+
+# Development mode (the dev server marker exists): keep the game updating while
+# its window is unfocused, so Claude can drive it from the terminal. Without
+# this the engine spins its update loop doing no work, which the mod's Lua
+# safety gate cannot tell apart from loading. Players never get this flag.
+extra=()
+if [ -e "$(dirname "$dylib")/devserver.enable" ]; then
+	extra+=("/RequireFocusToUpdate=false")
+fi
+
+export DYLD_INSERT_LIBRARIES="$dylib${DYLD_INSERT_LIBRARIES:+:$DYLD_INSERT_LIBRARIES}"
+echo "exec $exe $* ${extra[*]}" >> "$log"
+exec "$exe" "$@" "${extra[@]}"

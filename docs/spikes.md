@@ -1,0 +1,131 @@
+# Proofs of concept (spikes)
+
+Each spike answers one question with a pass test anyone can check. Results are recorded here, pass or fail, with the date and what was learned, so the architecture rests on recorded facts.
+
+Ground rules:
+
+- Native code from a spike that passes is the first version of the real thing, written in its final place under `native/`. It is not rebuilt later.
+- Exploratory Lua is sent to the running game through the dev server (from S4 on) and is not committed. What it teaches goes into the real Lua code in its phase.
+- Mac first. Windows work of any kind, including read-only inspection and any use of the Windows VM, waits until every Mac spike has passed (user decision, 2026-10-01).
+
+## Stage A: gates Phase 1 (foundation). Run in order.
+
+### S1, getting in
+
+- Question: does our Rust dylib load inside the game when it is started from Steam?
+- Approach: inject with `DYLD_INSERT_LIBRARIES` through Steam's launch options, leaving the game files untouched. If Steam does not pass the variable through, fall back to VoiceUnder's launcher wrapper, which modifies the app bundle; ask the user before touching the bundle.
+- Pass: a line in our own log file, written from inside the game process.
+- Code: `native/macos` (entry), `native/core` (logger), `scripts/macos` (install and run).
+- Result: passed 2026-10-01. The dylib's constructor runs on the main thread before the game starts, and the game reaches the title screen normally. Steam tracks the game's own process ID, because the launcher execs the game in place. Learned:
+  - Steam on macOS does not accept `NAME=value %command%`. It runs the first word of the launch options as the program, so the attempt failed with "OS Error 260" (file not found). Instead, the launch option is our launcher app followed by `%command%`: `/Users/<you>/Documents/hades2/scripts/macos/Hades2Access.app %command%`. Steam passes the game's .app path and arguments to `Contents/MacOS/launch`, which adds the dylib to `DYLD_INSERT_LIBRARIES` and execs the game binary. No game file is modified.
+  - Nothing the game loads may live under `~/Documents`. macOS privacy protection blocks the game from reading there, and dyld aborts the launch ("file system sandbox blocked open()"). `scripts/macos/deploy.sh` builds and copies everything to `~/Library/Application Support/Hades2Access/`. The launcher itself may stay in `~/Documents`.
+  - Steam passes the game `/steampowered /VerboseScriptLogging=false /DebugKeysEnabled=false /UnsafeDebugKeysEnabled=false /LiveCreateTextures=false /CheckNonExistingTextures=false /DirectLoadShell=true /UseDevSaves=false`. The launcher could override these later, for example verbose script logging during development.
+  - The launcher log is `hades2access-launcher.log`, and the in-game log is `hades2access.log`, both in the game's data directory.
+
+### S2, a heartbeat
+
+- Question: can we run code on the game's main thread every frame without patching game code?
+- Approach: interpose `SDL_PollEvent`, which the engine imports from SDL2.
+- Pass: a frame counter in the log, confirmed to be on the main thread.
+- Code: `native/core` (tick), `native/macos/src/swizzle.rs`.
+- Result: passed 2026-10-01, after a change of approach. Learned:
+  - The SDL approach failed. The interposed `SDL_PollEvent` ran once, at 1.8 seconds, and never again. A `sample` of the running game showed why. On macOS the main loop runs inside `-[AppDelegate applicationDidFinishLaunching:]`, which calls `-[MetalKitApplication update]` (then `sgg::IrisApp::Update`) once per frame and pumps AppKit events itself. SDL is used only for gamepads (the game imports `SDL_GameControllerGetButton` and `GetAxis` and polls them), and keyboard input comes from AppKit, not SDL.
+  - Replacing the implementation of `-[MetalKitApplication update]` through the Objective-C runtime works, from the dylib constructor. This edits the runtime's method table, which is data, so no code pages change.
+  - The tick runs on the main thread. During loading the game calls `update` in a tight loop, about 42,000 times a second for the first several seconds. At the title screen the rate is the display's refresh rate, 120 a second on this Mac. Per-frame native work must stay cheap.
+  - Other Objective-C methods are available for later spikes: `-[MetalKitApplication onFocusChanged:]` (S4, pausing when unfocused), and `ForgeMTLView` and `ForgeNSWindow` event and window methods (S7, keyboard input).
+
+### S3, reaching Lua
+
+- Question: can we find the live `lua_State`, run Lua in it, and notice each time the game rebuilds it? When have the game's scripts finished loading, so we can install ourselves?
+- Approach: walk the Mach-O symbol table (VoiceUnder's reader) for `sgg::ScriptManager::LuaInterface`; call the exported Lua C API.
+- Pass: a logged Lua result after each rebuild, from the title screen through loading a save.
+- Code: `native/macos/src/symbols.rs` (symbol reader), `native/core/src/lua.rs` (Lua access).
+- Result: passed 2026-10-01. Probes ran at the title screen and after each of two save loads, returning `Lua 5.2, game scripts loaded: true`, with `save loaded: true` after each load. Learned:
+  - `sgg::ScriptManager::LuaInterface` (a local symbol, found by walking the Mach-O symbol table in `__LINKEDIT`) holds the `lua_State*`. The Lua C API is exported and found with `dlsym`.
+  - The state lives at the same address for the whole session, and so does its `global_State`. The game's log says "Lua interface destroyed" at startup and on every save load, but the state is reset or recreated in place, so pointer comparison cannot detect a rebuild.
+  - A save load runs in four steps:
+    1. The main thread destroys or resets Lua.
+    2. The loader thread (`LoadTaskScheduler`) re-runs every game script, with `sgg::ScriptManager::sIsParsingScripts` set to 1 for exactly this period.
+    3. The loader thread deserializes the save into Lua (`ProgressManager::LoadLua`), while the main thread spins its fast loading loop.
+    4. Normal frames resume.
+  - Seen from the main-thread tick, Lua was busy (`nCcalls` at offset 70 non-zero) only while `sIsParsingScripts` was 1. It was never busy during normal frames, so in normal play the engine runs Lua on the main thread only.
+  - At the start of each load, the main thread's frame rate drops to between 3 and 41 a second while it blocks. Then it jumps to 60,000 to 100,000 a second during the loading loop.
+  - The safe gate for calling into Lua from the tick:
+    - `sIsParsingScripts` is 0
+    - the frame rate over the last quarter second is normal (below 1,000 a second)
+    - `nCcalls` is 0
+
+    A drop of `sIsParsingScripts` from 1 to 0 means a fresh Lua environment that needs our Lua installed again. A sentinel global, checked through the same gate, catches anything else.
+  - The stack pointer (offset 56) is not a rebuild signal. It changes when the stack grows.
+  - The observation code in `lua.rs` is reworked into this gate as part of S4.
+
+### S4, the dev server
+
+- Question: can Claude send Lua into the running game and read the result? Does the game keep running while its window is in the background?
+- Pass: Lua evaluated from the terminal while the user is in the game.
+- Code: `native/core/src/devserver.rs`, `native/core/src/lua.rs` (the gate and `eval`).
+- Result: passed 2026-10-01. `curl -X POST --data '<lua>' http://127.0.0.1:8790/eval` returns the printed output and results, or the error with a traceback. `GET /health` and `GET /log` work without touching Lua. Learned:
+  - The server runs only when `~/Library/Application Support/Hades2Access/devserver.enable` exists.
+  - By default the game does not update while unfocused. It spins `update` at about 260,000 calls a second doing nothing, which the Lua gate cannot tell apart from loading, so eval was refused. The engine config option `RequireFocusToUpdate` controls this. Steam passes config options as `/Name=value` arguments, and the launcher adds `/RequireFocusToUpdate=false` only when the dev server marker exists. With it, the game runs at about 180 frames a second in the background and eval works.
+  - First facts read live: `CurrentHubRoom.Name` is `Hub_PreRun` in the Crossroads. `CurrentRun.CurrentRoom` still names the last run's room (`F_Boss02`). The hero is `CurrentRun.Hero.ObjectId`, which is 40000. `GetLocation` returns a table. `GetLanguage({})` returns `en`. `GetMapName` does not exist in Hades II.
+
+### S5, speech
+
+- Question: can Lua inside the game speak through VoiceOver?
+- Approach: Prism; a universal (x86_64 and arm64) `libprism.dylib` already exists on this machine.
+- Pass: the user hears a line spoken on command from the dev server.
+- Code: `native/core/src/speech.rs`, `native/core/src/bridge.rs`, and the Lua helpers in `native/core/src/lua.rs`.
+- Result: passed 2026-10-01. Evaluating `Hades2AccessNative.speak("...", true)` in the game spoke the line through the user's screen reader. Learned:
+  - Prism 0.18.2 (universal build) is loaded at run time from `~/Library/Application Support/Hades2Access/libprism.dylib`, on its own thread. It was ready 15 ms after the dylib loaded. Speech requested before it is ready is held, latest line wins. For now `libprism.dylib` is copied there by hand; `deploy.sh` does not yet install it.
+  - Screen readers that ship their own Prism backend plugin are supported by putting the plugin, or a link to it, in the install directory's `prism-plugins` folder. Every `.dylib` there is registered before `prism_registry_acquire_best` picks the best running reader. Plugin backends rank above Prism's built-in ones.
+  - The native table `Hades2AccessNative` (`speak(text, interrupt)`, `stop()`) is installed through the Lua gate. It went into the first Lua environment 2 seconds after launch, and back in automatically 0.7 seconds after a save load rebuilt Lua. A presence check through the gate runs about every 60 frames, plus immediately when the environment generation changes.
+  - The Lua C API resolver is passed from the platform layer to `lua::init`, so the core decides which functions it needs.
+
+## Stage B: gates Phase 2 (UI). Any order after Stage A.
+
+### S6, reading focus on Lua screens
+
+- Question: does wrapping the game's central `OnMouseOver` handler (`UILogic.lua:1454`) report every focus move on in-game screens?
+- Pass: moving through the boon choice and a shop speaks each item.
+- Code: exploratory Lua through the dev server; findings shape `lua/mod/screens`.
+- Result: not started.
+
+### S7, owning input
+
+- Question: can we see keyboard and gamepad input before the game, swallow only menu input, and synthesize game input? Does the game read the gamepad as SDL events or by polling button state?
+- Pass: arrows stop moving the game's menu cursor but still reach us, and the game reacts to a synthesized confirm.
+- Code: `native/core` (input).
+- Result: not started.
+
+### S8, the C++ menus
+
+- Question: can we hook main-menu and pause-menu buttons and read their text?
+- Approach: patch virtual tables first (data, not code). In the same spike, test whether inline code patching survives the hardened runtime, and if not, whether re-signing the game without it works. Inline patching needs an arm64 frida-gum devkit; the one in `~/Documents/frida-gum-devkit` is x86_64 only.
+- Pass: focus moves on the main menu are logged with each button's label.
+- Code: `native/core` (hooks, menus).
+- Result: not started.
+
+## Stage C: gates Phase 3 (world)
+
+### S9, teleport
+
+- Question: can we teleport the player beside a door or reward safely, with the game's own guards still applying?
+- Pass: several teleports in ordinary rooms and in the hub land safely.
+- Code: exploratory Lua through the dev server. Cheap; may run any time after S4.
+- Result: not started.
+
+## Stage D: gates Phase 4 (audio)
+
+### S10, our own sound
+
+- Question: can we reach the game's FMOD Studio system and play our own positioned sound? How far do the game's own positioned `PlaySound` events go without it?
+- Pass: the user hears a sound move as the player walks past it.
+- Code: `native/core` (audio).
+- Result: not started.
+
+## Windows: only after every Mac spike passes
+
+- W0: read-only inspection of the Windows build: whether it ships `Hades2.pdb`, which imported DLL to proxy, whether input goes through SDL.
+- W1: our DLL loads in the game.
+- W2: reach Lua and run the tick.
+- W3: speech through NVDA.
