@@ -16,6 +16,8 @@ Screen-reader accessibility mod for Hades II, for blind players on macOS (native
 - One-time setup: copy `.env.example` to `.env` and point `PRISM_DYLIB` at a universal `libprism.dylib`. In Steam, set Hades II's launch options to `<repo>/scripts/macos/Hades2Access.app %command%`, using the repo's absolute path.
 - Build and install: `scripts/macos/deploy.sh`. It builds with the dev server, installs everything into the install directory, and is safe to run while the game is running; the new library takes effect at the next launch.
 - The user launches the game from Steam. Claude does not launch or quit the game.
+- Testing uses the user's own save in slot 1, which has nearly everything unlocked (a copy in another slot did not work out). It was backed up once, to `~/Library/Application Support/Hades2Access/save-backups/2026-10-01_221810`; do not keep making backups. Restore it (copy that folder's files back into the save folder, with the game closed) only when development is done or if something breaks, and ask the user first. `scripts/macos/backup-saves.sh` makes a new backup if the user asks for one.
+- Claude sets up test situations through the dev server with the game's own functions (opening screens, spawning loot, starting runs), because the user cannot reach most screens from memory. Say what is now on screen and which keys to press.
 - Drive the running game with `scripts/dev.sh health`, `scripts/dev.sh log`, and `scripts/dev.sh eval 'lua'` (or `eval -` for standard input). Eval waits for the Lua gate, so it answers once the game is not loading.
 - Lint: `cargo clippy --release --features devserver` in `native/`; keep it free of warnings, with and without the feature.
 

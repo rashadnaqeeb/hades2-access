@@ -88,7 +88,14 @@ Ground rules:
 - Question: does wrapping the game's central `OnMouseOver` handler (`UILogic.lua:1454`) report every focus move on in-game screens?
 - Pass: moving through the boon choice and a shop speaks each item.
 - Code: exploratory Lua through the dev server; findings shape `lua/mod/screens`.
-- Result: not started.
+- Result: passed 2026-10-01, on the boon choice and the inventory; no shop was reachable in the first room, and the inventory is the same kind of Lua screen. An extra handler registered with `OnMouseOver{ function(triggerArgs) ... end }` runs beside the game's own. It fired exactly once per focus move: down and back through all three boons twice, and eight moves around the inventory grid, including the automatic focus when each screen opened. The user heard all three boon names correctly. Learned:
+  - The event carries `triggerArgs.triggeredById` and `triggerArgs.TriggeredByTable`, the component table the game attached with `AttachLua`. That table has `OnMouseOverFunctionName`, `OnPressedFunctionName`, `Screen`, `X`, `Y`, and screen-specific data.
+  - The boon screen (`ActiveScreens.UpgradeChoice`): its buttons have `Data` (the trait table, so `Data.Name` gives the display name through `GetDisplayName`, and `Data.Rarity`), `Index`, `Type`, and `UpgradeName`. The screen holds `UpgradeButtons` plus fields for the description, stat lines, flavor and rarity text.
+  - The inventory (`ActiveScreens.InventoryScreen`): its item buttons have `ResourceData` (`ResourceData.Name` gives the display name, and `GameState.Resources[name]` the count). Their `Name` is only the template, `ButtonInventoryItem`, which is what a generic reading wrongly spoke.
+  - Each screen therefore needs a small adapter saying where its items keep their identity. A generic fallback can try the known fields (`Data`, `ResourceData`, and others to be found) before falling back to text boxes.
+  - Dialogue (`ActiveScreens.Dialog`) fires no mouse-over events and needs its own handling.
+  - Test setup through the dev server worked. Calling `thread(UseEscapeDoor, MapState.ActiveObstacles[420947], { StartingBiome = "F", DashTarget = 588632, AltarId = 589766 })` from the Crossroads starts an Underworld run as the door does. `CreateLoot({ Name = "ZeusUpgrade", SpawnPoint = CurrentRun.Hero.ObjectId, OffsetX = 60, DoesNotBlockExit = true })` drops a boon beside the player. `thread(OpenInventoryScreen, {})` opens the inventory. Functions that wait must run inside `thread`.
+  - Starting a run makes the loader thread re-run every script (`sIsParsingScripts` goes to 1, then back to 0) without resetting the Lua environment: `Hades2AccessNative` survived it. So a generation bump does not always mean a fresh environment, and the Lua host's install must check for its own sentinel global, as the bridge does, not assume a reset.
 
 ### S7, owning input
 
