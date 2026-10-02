@@ -9,8 +9,9 @@ use std::path::PathBuf;
 pub fn game_data_dir() -> Option<PathBuf> {
     #[cfg(target_os = "macos")]
     let dir = home_dir()?.join("Library/Application Support/Supergiant Games/Hades II");
-    #[cfg(not(target_os = "macos"))]
-    let dir: PathBuf = return None;
+    // To be confirmed in spike W0.
+    #[cfg(windows)]
+    let dir = home_dir()?.join("Saved Games").join("Hades II");
     dir.is_dir().then_some(dir)
 }
 
@@ -21,15 +22,19 @@ pub fn mod_data_dir() -> Option<PathBuf> {
 }
 
 /// Where the mod's own files are installed: the native library, its Lua and
-/// assets, and the dev server marker. Not under ~/Documents, which the game is
-/// not allowed to read.
+/// assets, and the dev server marker. On macOS, not under ~/Documents, which
+/// the game is not allowed to read. On Windows, decided in spike W1.
 pub fn mod_install_dir() -> Option<PathBuf> {
     #[cfg(target_os = "macos")]
     return Some(home_dir()?.join("Library/Application Support/Hades2Access"));
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
     return None;
 }
 
 pub fn home_dir() -> Option<PathBuf> {
-    std::env::var_os("HOME").map(PathBuf::from)
+    #[cfg(windows)]
+    let var = "USERPROFILE";
+    #[cfg(not(windows))]
+    let var = "HOME";
+    std::env::var_os(var).map(PathBuf::from)
 }

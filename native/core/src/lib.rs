@@ -12,6 +12,7 @@ pub mod audio;
 pub mod bridge;
 #[cfg(feature = "devserver")]
 pub mod devserver;
+pub mod dylib;
 pub mod input;
 pub mod log;
 pub mod lua;

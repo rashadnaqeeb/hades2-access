@@ -1,10 +1,10 @@
 //! Speech output through Prism.
 //!
-//! Prism (`libprism.dylib`, installed beside our library) picks the best
-//! running screen reader. Screen readers that ship their own Prism backend
+//! Prism (`libprism.dylib` on macOS, `prism.dll` on Windows, installed beside
+//! our library) picks the best running screen reader. Screen readers that ship their own Prism backend
 //! plugin are supported by placing the plugin, or a link to it, in the
-//! `prism-plugins` folder of the install directory; every `.dylib` there is
-//! registered before Prism chooses. Prism is loaded at run
+//! `prism-plugins` folder of the install directory; every shared library
+//! there is registered before Prism chooses. Prism is loaded at run
 //! time, so a missing or broken copy disables speech instead of stopping the
 //! game from launching. It starts on its own thread; text spoken before it is
 //! ready is held (the latest line wins) and spoken once it is.
@@ -13,6 +13,7 @@ use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+use crate::dylib::{self, Library};
 use crate::log;
 
 #[repr(C)]
@@ -111,14 +112,14 @@ pub fn stop() {
     }
 }
 
-/// The `.dylib` files (or links to them) in the plugin folder, sorted.
+/// The shared libraries (or links to them) in the plugin folder, sorted.
 fn plugins_in(dir: &Path) -> Vec<PathBuf> {
     let mut plugins: Vec<PathBuf> = std::fs::read_dir(dir)
         .map(|entries| {
             entries
                 .flatten()
                 .map(|entry| entry.path())
-                .filter(|path| path.extension().is_some_and(|ext| ext == "dylib"))
+                .filter(|path| path.extension().is_some_and(|ext| ext == dylib::EXTENSION))
                 .collect()
         })
         .unwrap_or_default();
@@ -135,34 +136,16 @@ fn output(backend: &Backend, text: &str, interrupt: bool) {
     }
 }
 
-unsafe extern "C" {
-    fn dlopen(path: *const c_char, mode: c_int) -> *mut c_void;
-    fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
-    fn dlerror() -> *const c_char;
-}
-const RTLD_NOW: c_int = 0x2;
-
-unsafe fn symbol<T: Copy>(library: *mut c_void, name: &CStr) -> Result<T, String> {
+unsafe fn symbol<T: Copy>(library: &Library, name: &CStr) -> Result<T, String> {
+    let address = library.symbol(name).ok_or_else(|| format!("{} missing from Prism", name.to_string_lossy()))?;
     // SAFETY: the caller names a Prism export whose signature is T.
-    unsafe {
-        let address = dlsym(library, name.as_ptr());
-        if address.is_null() {
-            return Err(format!("{} missing from Prism", name.to_string_lossy()));
-        }
-        Ok(std::mem::transmute_copy(&address))
-    }
+    Ok(unsafe { std::mem::transmute_copy(&address) })
 }
 
 unsafe fn load(prism: &Path, plugins: &[PathBuf]) -> Result<Backend, String> {
     // SAFETY: Prism's C API, called with the signatures in prism.h 0.18.2.
     unsafe {
-        let path = CString::new(prism.to_string_lossy().as_bytes()).map_err(|e| e.to_string())?;
-        let library = dlopen(path.as_ptr(), RTLD_NOW);
-        if library.is_null() {
-            let err = dlerror();
-            let err = if err.is_null() { "unknown".into() } else { CStr::from_ptr(err).to_string_lossy() };
-            return Err(format!("cannot load {}: {err}", prism.display()));
-        }
+        let library = &Library::open(prism)?;
         let config_init: ConfigInit = symbol(library, c"prism_config_init")?;
         let init: Init = symbol(library, c"prism_init")?;
         let builder_new: BuilderNew = symbol(library, c"prism_registry_builder_new")?;

@@ -1,6 +1,6 @@
 # Hades 2 Access: architecture and roadmap
 
-Status (2026-10-02): framework plan. Every Mac proof of concept has passed (S1 to S10: injection, the frame tick, safe Lua access, the dev server, speech, reading focus on Lua screens, owning input, reading the C++ menus, teleport, and the mod's own positioned sound); their results are in `docs/spikes.md`. Anything not yet proven by a spike is a design intention, not a fact.
+Status (2026-10-02): framework plan. Every Mac proof of concept has passed (S1 to S10: injection, the frame tick, safe Lua access, the dev server, speech, reading focus on Lua screens, owning input, reading the C++ menus, teleport, and the mod's own positioned sound); their results are in `docs/spikes.md`. The Windows spikes are next, on a Windows PC; W0 (inspecting the Windows build) has passed. Anything not yet proven by a spike is a design intention, not a fact.
 
 ## Goals
 
@@ -20,19 +20,19 @@ The mod targets completely blind players on macOS (native Apple Silicon build) a
 
 ## Facts about Hades II that shape the design
 
-These were verified on the installed macOS build, version 1.143476, on 2026-10-01, first by reading the binary and scripts and then live in the game during the Stage A spikes (`docs/spikes.md`). Raw dumps are in `recon/out/` (gitignored).
+These were verified on the installed macOS build, version 1.143476, from 2026-10-01, first by reading the binary and scripts and then live in the game during the spikes (`docs/spikes.md`). The Windows build of the same version was inspected in spike W0. Raw dumps are in `recon/out/` and `recon/out/windows/` (gitignored).
 
-- The engine is one thin arm64 binary, `Hades II.app/Contents/MacOS/Hades II`. It is not stripped: about 3,700 `sgg::` functions survive as local symbols, so they must be found by walking the Mach-O symbol table, not with dlsym. There is no PDB or DWARF on Mac, so struct offsets must be reverse engineered. The Windows build ships `Hades2.pdb`, according to Hell2Modding's source.
-- Lua is a statically linked Lua 5.2, and the whole Lua C API is exported, so dlsym finds it. The pointer to the live `lua_State` sits in the global `sgg::ScriptManager::LuaInterface`. The state stays at one address for the whole session, but it is reset in place at startup and on every save load. The loader thread then re-runs every game script while `sgg::ScriptManager::sIsParsingScripts` is 1, and afterwards deserializes the save into Lua during the loading loop. Anything held in Lua is lost at each reset. In normal play the engine runs Lua on the main thread only.
+- The engine is one thin arm64 binary, `Hades II.app/Contents/MacOS/Hades II`. It is not stripped: about 3,700 `sgg::` functions survive as local symbols, so they must be found by walking the Mach-O symbol table, not with dlsym. There is no PDB or DWARF on Mac, so struct offsets must be reverse engineered. The Windows build is x64 and ships a matching `Hades2.pdb`, which names every engine symbol the Mac build uses (spike W0).
+- Lua is a statically linked Lua 5.2. On Mac the whole Lua C API is exported, so dlsym finds it; on Windows it is not exported, and its addresses come from the PDB (the shipped `lua52.dll` belongs to a tool, not the game). The pointer to the live `lua_State` sits in the global `sgg::ScriptManager::LuaInterface`. The state stays at one address for the whole session, but it is reset in place at startup and on every save load. The loader thread then re-runs every game script while `sgg::ScriptManager::sIsParsingScripts` is 1, and afterwards deserializes the save into Lua during the loading loop. Anything held in Lua is lost at each reset. In normal play the engine runs Lua on the main thread only.
 - The vanilla Lua sandbox has no `io`, `os`, or `package`. Lua alone cannot speak, read files, or open sockets, so a native component is required.
 - The code signature is ad-hoc with hardened runtime on, but the entitlements allow DYLD environment variables, disable library validation, and allow unsigned executable memory. A dylib injected with `DYLD_INSERT_LIBRARIES` loads. Steam on macOS cannot set environment variables from launch options, so a launcher app sets it and execs the game. Nothing the game loads may live under `~/Documents`, which macOS privacy protection blocks it from reading. Whether we can patch code pages in place is untested: S8 found virtual-table patching enough for the C++ menus, so nothing needs it yet. Hades 1 avoided the question by running under Rosetta.
-- The main loop runs inside the app delegate, which calls `-[MetalKitApplication update]` once per frame on the main thread and pumps AppKit events itself. Keyboard and mouse input arrive through AppKit. SDL is used only for gamepads, which the engine polls with `SDL_GameControllerGetButton` and `GetAxis`. During loading, and while unfocused unless the config option `RequireFocusToUpdate` is false, `update` runs in a tight loop of tens to hundreds of thousands of calls a second.
+- The main loop runs inside the app delegate, which calls `-[MetalKitApplication update]` once per frame on the main thread and pumps AppKit events itself. Keyboard and mouse input arrive through AppKit on Mac and as window messages pumped with `PeekMessageA` on Windows. On both, SDL is used only for gamepads, which the engine polls with `SDL_GameControllerGetButton` and `GetAxis`. During loading, and while unfocused unless the config option `RequireFocusToUpdate` is false, `update` runs in a tight loop of tens to hundreds of thousands of calls a second.
 - Almost all in-game UI is Lua. Each screen has an open function that copies its entry in `ScreenData`, calls `OnScreenOpened` (`UILogic.lua:599`), builds components, and enters `HandleScreenInput` (`UILogic.lua:883`). Open screens are tracked in the `ActiveScreens` table, and `GetTopScreen` is at `UILogic.lua:625`. A single global `OnMouseOver` handler (`UILogic.lua:1454`) dispatches the focused button's `OnMouseOverFunctionName`, so wrapping it gives a universal "focus moved" event for Lua screens.
 - The main menu, pause menu, settings, key mapping, save and load, and language screens are C++ screens defined in `Content/Game/GUI/*.sjson`. Lua cannot see their focus. Replacing the virtual `OnSelected` entry in each component class's table catches every highlight move without changing code, and the component's fields give its text and the config option it edits (spike S8).
 - The world is queryable from Lua. Exits are in `MapState.OfferedExitDoors`, enemies and NPCs in `ActiveEnemies`, and obstacles, including rewards, in `MapState.ActiveObstacles`; `IsUseable` separates usable objects from scenery, and `OnActiveUseTarget` reports what interact would use (spike S9). Groups such as `ExitDoors`, `Loot`, `NPCs`, and `ConsumableItems` work with `GetClosest`. `Teleport`, `GetLocation`, `GetDistance`, `HasLineOfSight`, and `IsLocationBlocked` are all callable from Lua.
 - Text lives in `Content/Game/Text/<lang>/*.sjson` in 15 languages, with heavy inline markup (`{#Format}`, `{$Keywords.X}`, `{!Icons.X}`, control glyphs like `{I}`). `GetDisplayName{Text=key}` returns localized text.
 - Saving uses whitelists (`SaveLogic.lua:1`), so mod globals are not written into saves. This removes VoiceUnder's save-corruption hazard and its `SaveIgnores` bookkeeping.
-- Audio is FMOD Studio. `PlaySound{Name=..., Id=objectId}` plays a game event positioned at an object. `Content/Audio/GUIDs.txt` lists 4,247 events. The engine keeps its FMOD core system pointer in the global `sgg::AudioManager::mFmodCoreSystemPtr`, so the mod reaches the game's FMOD by reading it and calling the C exports of the game's `libfmod.dylib`, with no hooks (spike S10).
+- Audio is FMOD Studio. `PlaySound{Name=..., Id=objectId}` plays a game event positioned at an object. `Content/Audio/GUIDs.txt` lists 4,247 events. The engine keeps its FMOD core system pointer in the global `sgg::AudioManager::mFmodCoreSystemPtr`, so the mod reaches the game's FMOD by reading it and calling the C exports of the game's `libfmod.dylib` (`fmod.dll` on Windows, which exports the same functions), with no hooks (spike S10). The listener follows the camera, not the player.
 - The engine's `OnKeyPressed` trigger only serves debug keys and is disabled in shipping builds. Mod hotkeys need native key capture.
 
 ## Overall shape
@@ -280,9 +280,9 @@ The dev server is the highest-leverage tool, so it comes up first. It lets Claud
 Parts marked "later" do not exist yet.
 
 - `native/` holds the Rust workspace:
-  - `core`, the shared crate: log, paths, tick, the Lua gate and API, the native bridge, speech, and the dev server
-  - `macos`, the Mac entry crate: the dylib constructor, the Objective-C method replacements, and the Mach-O symbol reader
-  - `windows`, the Windows entry crate (later)
+  - `core`, the shared crate, compiled for both platforms: log, paths, tick, the Lua gate and API, the native bridge, speech and library loading, input filtering and injection, menu focus reading, audio, and the dev server
+  - `macos`, the Mac entry crate: the dylib constructor, the Objective-C method replacements (frame tick, keyboard), dyld interposing (gamepad), the virtual-table menu hook, and the Mach-O symbol reader
+  - `windows`, the Windows entry crate (from spike W1): the proxy DLL, import-table hooks, the virtual-table menu hook, and PDB symbol resolution
   - first-launch data generation (later)
 - `lua/host/` holds the permanent bootstrap and loader (later, Phase 1).
 - `lua/core/` holds the pure-Lua libraries: graph, announcer, message, text, settings, input registry. It never references the game.
@@ -295,11 +295,14 @@ Parts marked "later" do not exist yet.
 - `scripts/` holds development scripts:
   - `macos/deploy.sh` builds and installs into `~/Library/Application Support/Hades2Access/`
   - `macos/Hades2Access.app` is the launcher Steam's launch option points at
+  - `macos/backup-saves.sh` backs up the save folder
   - `dev.sh` talks to the dev server
+  - `spikes/` holds the Lua that sets up and checks each spike, for repeating them on Windows
+  - `fetch-reference.sh` recreates `reference/`
 
   Packaging scripts come later.
 - `docs/` holds this file and later design notes. A user manual with a changelog comes once there is something to use.
-- `recon/` holds reverse-engineering scripts. Their output is in `recon/out/`, which is gitignored.
+- `recon/out/` holds reverse-engineering dumps (gitignored): the Mac binary's at the top, the Windows build's in `windows/`. They are regenerated from the game files, never committed.
 - `reference/` holds other projects' code for study. It is gitignored.
 
 ## Roadmap
@@ -310,7 +313,7 @@ Proofs of concept come in stages, each gating the phase that needs it. Their que
 - Stage B (S6 to S8, Mac) gates Phase 2.
 - Stage C (S9, Mac) gates Phase 3.
 - Stage D (S10, Mac) gates Phase 4.
-- Windows (W0 onward) starts only after every Mac spike has passed (user decision, 2026-10-01). Until then there is no Windows work of any kind, including read-only inspection, and the Windows VM is not used.
+- Every Mac spike passed by 2026-10-02. The Windows spikes (W0 to W8) come next and gate Phase 1 (user decision, 2026-10-02), so the foundation is built knowing both platforms. Windows work waited until then (user decision, 2026-10-01).
 
 ### Phase 1: foundation
 
@@ -341,7 +344,7 @@ Designed together with the player, starting from the candidate list above.
 
 ### Windows port
 
-This begins after all Mac spikes pass, and its exact place among Phases 2 to 5 is decided then. It covers the W spikes in `docs/spikes.md`, then the proxy DLL, PDB symbol resolution, and Windows speech backends, all behind the platform boundaries `native/core` already has.
+The W spikes in `docs/spikes.md` come before Phase 1, on a Windows PC: the proxy DLL, PDB symbol resolution, the tick, input, menus, speech and audio, behind the platform boundaries `native/core` already has. After them, each phase is built and tested on both platforms.
 
 ### Phase 5: breadth
 

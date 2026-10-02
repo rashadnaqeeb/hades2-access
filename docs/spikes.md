@@ -5,8 +5,8 @@ Each spike answers one question with a pass test anyone can check. Results are r
 Ground rules:
 
 - Native code from a spike that passes is the first version of the real thing, written in its final place under `native/`. It is not rebuilt later.
-- Exploratory Lua is sent to the running game through the dev server (from S4 on) and is not committed. What it teaches goes into the real Lua code in its phase.
-- Mac first. Windows work of any kind, including read-only inspection and any use of the Windows VM, waits until every Mac spike has passed (user decision, 2026-10-01).
+- Exploratory Lua is sent to the running game through the dev server (from S4 on). What it teaches goes into the real Lua code in its phase. The snippets that set up and check a spike are kept in `scripts/spikes/`, so the spike can be repeated on another platform or game version.
+- Mac first: every Mac spike passed before any Windows work began (user decision, 2026-10-01; all Mac spikes passed 2026-10-02). The Windows spikes run on a real Windows PC. The Windows VM on the Mac is an ARM virtual machine without DirectX 12, so the game is unlikely to run there.
 
 ## Stage A: gates Phase 1 (foundation). Run in order.
 
@@ -152,9 +152,77 @@ Ground rules:
   - The listener is the camera, not the player. `sgg::AudioManager::mListenerLocation` holds the camera's world position, and the listener sits 500 units above the play plane (the float at `sgg::AudioData::Data + 0x10`); `Hades2AccessNative.listener()` returns both. Sampled every half second while the player moved in `F_Combat19`, the listener was 105 units right of the hero while the camera was held (likely clamped near the room's edge), then 14 to 31 units away while it followed. So the game's own sounds pan relative to the screen's center. Phase 4 moves the listener onto the hero (see the audio section of `docs/architecture.md`).
   - Not yet matched: played alternately with the coin sound at the same door, the chime pans and fades by different rules from the game's sounds. Ours is a core channel with FMOD's default inverse rolloff (minimum 250, maximum 4000 units) on the master channel group; the game's are Studio events with their own panner and attenuation curves, on its buses (so the game's volume settings also do not apply to ours). Phase 4 must make mod sounds follow the game's spatial vocabulary, most likely by playing them through a Studio event (a programmer sound, as VoiceUnder did) or by measuring the game's curves and copying them.
 
-## Windows: only after every Mac spike passes
+## Windows: the same questions on Windows
 
-- W0: read-only inspection of the Windows build: whether it ships `Hades2.pdb`, which imported DLL to proxy, whether input goes through SDL.
-- W1: our DLL loads in the game.
-- W2: reach Lua and run the tick.
-- W3: speech through NVDA.
+The Mac spikes are done. Each Windows spike answers the matching Mac question for the Windows build, reusing what the Mac taught: read the Mac spike's result first, then check only what differs. The Lua-side findings (S6, S9, and the Lua half of S10) should hold unchanged, because the game's scripts are the same on both platforms; their spikes are short confirmations using `scripts/spikes/`. Record each result here and each new Windows fact in `CLAUDE.md` and `docs/architecture.md`.
+
+### W0, inspection
+
+- Question: what does the Windows build give us? Read-only; the game need not run.
+- Pass: the questions below answered and recorded.
+- Result: passed 2026-10-02, on the Steam install in the Windows 11 ARM VM (build 25481925, version 143476, the same as the Mac build), with LLVM's `llvm-readobj` and `llvm-pdbutil` run in the VM. Dumps are in `recon/out/windows/` (gitignored). The game cannot run in that VM: its log ends with "No available D3D12 adapter found" on the Parallels display adapter. Learned:
+  - Steam's public branch launches `Ship\Hades2.exe` with `/c ../ /steampowered ...`; the `Release` and `Debug` folders are for the nightly and localization branches. `Hades2.exe` is x64 MSVC, linked 2026-09-23.
+  - `Ship\Hades2.pdb` ships beside it and matches it (GUID {0D00D05B-E796-4B16-B44C-A131535CACAB}, age 1). Every engine name the Mac build uses is a public symbol in it: `?LuaInterface@ScriptManager@sgg@@2ULua@@A`, `?sIsParsingScripts@ScriptManager@sgg@@0IC`, `?Update@App@sgg@@AEAAXM@Z`, the virtual tables `??_7GUIComponent@sgg@@6B@`, `??_7GUIComponentButton@sgg@@6B@`, `Slider`, `NumBox`, `Dropdown` and `??_7RemappableButtonComponent@KeyMappingScreen@sgg@@6B@`, the `OnSelected` and `ToString` methods, `?mFmodCoreSystemPtr@AudioManager@sgg@@3PEAVSystem@FMOD@@EA`, `?mListenerLocation@AudioManager@sgg@@3VVector2@Vectormath@@A`, and `?Data@AudioData@sgg@@2UAudioDataDef@2@A`. Addresses are given as section and offset, so the section table turns them into addresses. `sgg::IrisApp::Update` has no symbol.
+  - `AudioManager::SetListenerLocation` is a real function on Windows (inlined on Mac): one place to move the listener onto the hero.
+  - Lua is linked into `Hades2.exe` statically, as on Mac, but its C API is not exported: `luaL_loadbufferx`, `lua_pcallk` and the rest are PDB public symbols only. The shipped `lua52.dll` exports the API but the game does not import it; it belongs to the `F10.exe` tool. Native code must take Lua's addresses from the PDB, never from `lua52.dll`.
+  - Imports: `d3d12.dll`, `dxgi.dll`, `fmod.dll`, `fmodstudio.dll`, `SDL2.dll`, `steam_api64.dll` and EOS (both delay-loaded), and system DLLs. Proxy candidates beside the executable: `d3d12.dll` (Hell2Modding's choice), `dxgi.dll`, or a small system DLL the game imports such as `WINMM.dll` (only `timeBeginPeriod`, `timeEndPeriod`, `timeGetTime` and `timeGetDevCaps` are used). The choice is W1's.
+  - Keyboard arrives as window messages: the game pumps with `PeekMessageA`, `TranslateMessage` and `DispatchMessageA`, subclasses with `SetWindowLongPtrA` and `CallWindowProcA`, and reads `GetKeyState`. No raw input and no XInput. Replacing the `PeekMessageA` import is the counterpart of the Mac's `nextEventMatchingMask` replacement: drop the mod's keys and hand out injected messages there.
+  - Gamepads: the same SDL polling as on Mac (`SDL_GameControllerUpdate`, `SDL_GameControllerGetButton`, `SDL_GameControllerGetAxis`, SDL 2.32.6), imported from `SDL2.dll`, so replacing those import entries matches the Mac's dyld interposing.
+  - `fmod.dll` exports the C functions `native/core/src/audio.rs` uses: `FMOD_System_CreateSound`, `FMOD_System_PlaySound`, `FMOD_Channel_Set3DAttributes`, `FMOD_Channel_Set3DMinMaxDistance`, `FMOD_Channel_SetPaused`.
+  - Saves, the game log and settings are in `%USERPROFILE%\Saved Games\Hades II` (`Profile1.sav`, `Hades II.log`); the settings file is `GlobalSettingsWin.sjson`.
+
+### W1, getting in (S1)
+
+- Question: does a DLL of ours load into the game launched normally from Steam, and write a log?
+- Approach: a proxy for one of the DLLs W0 lists, forwarding every export to the real one, in a new `native/windows` crate beside `native/macos`. Decide the install directory (likely the game's `Ship` folder for the proxy, with the rest of the mod's files in a folder beside it) and fill in `mod_install_dir` in `native/core/src/paths.rs`.
+- Pass: `hades2access.log` appears with the process id and executable path, and the game plays normally.
+- Result: not started.
+
+### W2, a heartbeat, Lua and the dev server (S2, S3, S4)
+
+- Question: is there a once-per-frame call on the main thread to tick from, can we reach the live `lua_State` through the gate, and does the dev server work?
+- Approach: as on Mac, prefer a light hook: replacing an imported function the engine calls every frame (an import table entry, the Windows counterpart of dyld interposing; `SDL_GameControllerUpdate` and `PeekMessageA` are candidates, called from or around `sgg::App::Update`), then a virtual-table entry. Lua's C API addresses come from the PDB (W0). Record the main thread's id at the first tick so `log::is_main_thread` works. The gate, bridge and dev server in `native/core` should then work as they are.
+- Pass: the tick runs once per frame on the main thread; `scripts/dev.sh eval 'return CurrentRun ~= nil'` answers in the game and after loading a save; the native bridge table is reinstalled in each fresh Lua environment.
+- Result: not started.
+
+### W3, speech (S5)
+
+- Question: does Prism on Windows speak through the running screen reader?
+- Approach: `prism.dll` in the install directory; `native/core/src/speech.rs` already loads it through `native/core/src/dylib.rs`.
+- Pass: the mod speaks through NVDA, and through JAWS or SAPI when NVDA is not running.
+- Result: not started.
+
+### W4, reading focus on Lua screens (S6)
+
+- Question: does S6's `OnMouseOver` listener behave the same on Windows?
+- Approach: `scripts/spikes/focus-listener.lua`, `start-run.lua`, `spawn-boon.lua` and `open-inventory.lua`.
+- Pass: boon names and inventory items are spoken as the player moves through them.
+- Result: not started.
+
+### W5, owning input (S7)
+
+- Question: can we see the keyboard and gamepad before the game, hide what the mod uses, and press keys and buttons for the game?
+- Approach: keyboard through the `PeekMessageA` import entry (W0): report `WM_KEYDOWN`, `WM_KEYUP` and `WM_CHAR` messages, drop swallowed ones, and return injected ones. Gamepads through the import entries for `SDL_GameControllerGetButton` and `GetAxis`, as on Mac. `native/core/src/input.rs` already holds the platform-independent part.
+- Pass: as S7: presses reach the mod's log, swallowed keys and buttons do not move the menu, and injected keys (including a held key with repeats) and buttons move it and confirm.
+- Result: not started.
+
+### W6, the C++ menus (S8)
+
+- Question: does replacing `OnSelected` in the component classes' virtual tables catch every highlight move on Windows, and what are the Windows field offsets?
+- Approach: the table addresses from the PDB, the entry index found by matching the implementation addresses as on Mac, and the field offsets read from the Windows `ToString` methods. Virtual tables are in read-only data; `VirtualProtect` opens the page for the write.
+- Pass: main menu buttons and settings controls are spoken with their values, as on Mac.
+- Result: not started.
+
+### W7, teleport (S9)
+
+- Question: does S9's teleport hold on Windows?
+- Approach: `scripts/spikes/teleport.lua` and `usable.lua`.
+- Pass: teleports in the Crossroads and a run land with the target active for interact.
+- Result: not started.
+
+### W8, our own sound (S10)
+
+- Question: can we reach the game's FMOD core system on Windows and play the chime positioned in the world?
+- Approach: the core system pointer from the PDB global, the C exports of the game's `fmod.dll`; `native/core/src/audio.rs` should work as it is. Check the listener with `scripts/spikes/listener.lua`.
+- Pass: the chime pans as the player walks past it, and `scripts/spikes/beacon.lua` plays the game's coin sound and the chime at the same object.
+- Result: not started.

@@ -60,6 +60,7 @@ pub fn is_main_thread() -> bool {
     unsafe { pthread_main_np() == 1 }
 }
 
+/// Windows has no direct test; spike W2 records the game's main thread.
 #[cfg(not(target_os = "macos"))]
 pub fn is_main_thread() -> bool {
     false
