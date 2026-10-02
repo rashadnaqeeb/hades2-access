@@ -1,0 +1,51 @@
+//! The Win32 declarations the entry layer uses.
+
+use std::ffi::c_void;
+
+pub type Bool = i32;
+pub type Hwnd = *mut c_void;
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct Point {
+    pub x: i32,
+    pub y: i32,
+}
+
+/// `MSG`.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Msg {
+    pub hwnd: Hwnd,
+    pub message: u32,
+    pub wparam: usize,
+    pub lparam: isize,
+    pub time: u32,
+    pub pt: Point,
+    pub private: u32,
+}
+
+pub const PM_REMOVE: u32 = 0x1;
+pub const WM_KEYDOWN: u32 = 0x100;
+pub const WM_KEYUP: u32 = 0x101;
+pub const WM_SYSKEYDOWN: u32 = 0x104;
+pub const WM_SYSKEYUP: u32 = 0x105;
+pub const PAGE_READWRITE: u32 = 0x04;
+pub const MAPVK_VK_TO_VSC: u32 = 0;
+
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    pub fn GetModuleHandleW(name: *const u16) -> *mut c_void;
+    pub fn VirtualProtect(address: *mut c_void, size: usize, protect: u32, old: *mut u32) -> Bool;
+    pub fn DisableThreadLibraryCalls(module: *mut c_void) -> Bool;
+    pub fn GetCurrentThreadId() -> u32;
+    pub fn GetTickCount() -> u32;
+}
+
+#[link(name = "user32")]
+unsafe extern "system" {
+    pub fn MapVirtualKeyW(code: u32, map_type: u32) -> u32;
+    pub fn GetCursorPos(point: *mut Point) -> Bool;
+    pub fn EnumThreadWindows(thread: u32, callback: extern "system" fn(Hwnd, isize) -> Bool, param: isize) -> Bool;
+    pub fn IsWindowVisible(window: Hwnd) -> Bool;
+}

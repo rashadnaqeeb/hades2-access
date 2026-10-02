@@ -2,7 +2,8 @@
 //!
 //! Platform entry layers call [`frame`] once per game frame from a function
 //! the engine calls on its main thread every frame (on macOS,
-//! `-[MetalKitApplication update]`). It is the only place native code calls
+//! `-[MetalKitApplication update]`; on Windows, the end of the game's message
+//! pump in `PeekMessageA`). It is the only place native code calls
 //! into Lua, and it runs in a fixed order: watch the Lua environment, keep
 //! the native bridge installed, then run dev server jobs.
 //!

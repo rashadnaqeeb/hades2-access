@@ -1,0 +1,6 @@
+# Windows builds link with the lld that ships with Rust: the proxy DLL
+# forwards winmm's exports to the real DLL (windows/build.rs), and MSVC's
+# link.exe will not make forwarders from the command line, while lld does.
+[target.x86_64-pc-windows-msvc]
+linker = "rust-lld"
+rustflags = ["-C", "linker-flavor=lld-link"]

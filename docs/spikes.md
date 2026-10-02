@@ -164,7 +164,8 @@ W1 to W8 are tested together in two sittings rather than one at a time, so the p
 - Every native piece can be turned off on its own, so one crash cannot block the rest: each checks for a file `disable-<piece>` in the install directory (`disable-tick`, `disable-input`, `disable-menus`, `disable-audio`, `disable-speech`) and logs a line before and after it installs. After a crash, the last log line names the piece; turn it off, relaunch, and carry on with the others while it is fixed.
 - Sitting 1, at the main menu, no save needed: W1 (the log appears and the game plays), W2 (the tick runs and `/eval` answers at the menu), W3 (speech through NVDA), W5 (keyboard and gamepad: seeing, swallowing, pressing, and a synthesized Return), W6 (the main menu and Options).
 - Sitting 2, with the player's save loaded, in one run: the rest of W2 (the bridge is reinstalled after the save loads), then `start-run.lua`; the first room's reward covers W4 (reading the boon choice) and W7 (teleporting to it); teleporting to the exit doors completes W7; then `beacon.lua` on a door for W8.
-- Later, not blocking: W3 with JAWS and with Windows' built-in voice, which each need a relaunch because Prism chooses the screen reader at startup.
+- Later, not blocking: W3 with NVDA and with Windows' built-in voice, which each need a relaunch because Prism chooses the screen reader at startup.
+- Narrowed during sitting 2 (user decision, 2026-10-02): this Windows PC is used only to prove the Windows-specific native pieces, once, and development continues on the Mac. W4 and W7, which run only the game's own Lua, the same on both platforms, were skipped, and W8 was tested in the run room the save was in, without `beacon.lua`.
 - Back up the player's save once before sitting 2, and record where in `CLAUDE.md`.
 
 ### W0, inspection
@@ -187,53 +188,77 @@ W1 to W8 are tested together in two sittings rather than one at a time, so the p
 - Question: does a DLL of ours load into the game launched normally from Steam, and write a log?
 - Approach: a proxy for one of the DLLs W0 lists, forwarding every export to the real one, in a new `native/windows` crate beside `native/macos`. Decide the install directory (likely the game's `Ship` folder for the proxy, with the rest of the mod's files in a folder beside it) and fill in `mod_install_dir` in `native/core/src/paths.rs`.
 - Pass: `hades2access.log` appears with the process id and executable path, and the game plays normally.
-- Result: not started.
+- Code: `native/windows` (`lib.rs` entry, `pe.rs` import table, `build.rs` and `winmm.exports` forwarding), `scripts/windows/deploy.sh`.
+- Decisions (2026-10-02, before testing):
+  - The proxy is `winmm.dll`. It is not one of Windows' KnownDLLs, the game imports only four timer functions from it, and it has nothing to do with graphics, so a mistake cannot disturb Direct3D. All 180 named exports of the real DLL are forwarded to it by full path (`C:\Windows\System32\winmm.<name>`), so the game, SDL and FMOD keep the system's functions. The path is the build machine's; an installer needs a runtime answer. MSVC's `link.exe` refuses forwarders given on the command line (LNK2001 for each name), so Windows builds link with `rust-lld`, which makes them.
+  - `DllMain` runs on the main thread, before the game's code, inside the loader lock. It records the main thread and replaces import table entries, which loads nothing; everything that loads files or libraries (Prism, the PDB, fmod lookups, the dev server) runs on an `init` thread afterwards.
+  - Install directory: `Hades2Access` in the game folder, beside `Ship` (`paths::mod_install_dir`, from the executable's path).
+  - Each piece checks its `disable-<piece>` file and logs before and after installing.
+  - Found during W1's preparation: the updated `Hades2.exe` has a `.bind` section, Steam's DRM wrapper. Its code disassembles normally on disk. Whether the wrapper disturbs the import table hooks is for sitting 1 to show.
+- Result: passed 2026-10-02 (build 25481925), after fixes found on the first launch. The log appeared with the process id and executable path, and the game played normally through the main menu, Options, a save load and a run room. Learned:
+  - Steam's DRM wrapper did not disturb the import table hooks.
+  - The game's crash reporter, `Ship\crashpad_handler.exe`, imports WINMM.dll too and loaded our DLL when the game crashed. It truncated our log, started speech and tried to open the dev server port. The DLL now does nothing but forward in any process other than `Hades2.exe`.
 
 ### W2, a heartbeat, Lua and the dev server (S2, S3, S4)
 
 - Question: is there a once-per-frame call on the main thread to tick from, can we reach the live `lua_State` through the gate, and does the dev server work?
 - Approach: as on Mac, prefer a light hook: replacing an imported function the engine calls every frame (an import table entry, the Windows counterpart of dyld interposing; `SDL_GameControllerUpdate` and `PeekMessageA` are candidates, called from or around `sgg::App::Update`), then a virtual-table entry. Lua's C API addresses come from the PDB (W0). Record the main thread's id at the first tick so `log::is_main_thread` works. The gate, bridge and dev server in `native/core` should then work as they are.
 - Pass: the tick runs once per frame on the main thread; `scripts/dev.sh eval 'return CurrentRun ~= nil'` answers in the game and after loading a save; the native bridge table is reinstalled in each fresh Lua environment.
-- Result: not started.
+- Code: `native/windows/src/messages.rs` (tick), `symbols.rs` (PDB), `cmdline.rs` (background updating).
+- Decisions (2026-10-02, before testing):
+  - The tick is the main thread's `PeekMessageA` call (with `PM_REMOVE`) that finds the queue empty, which ends the frame's message pump. To check it is once per frame, the log reports, every 10 seconds for two minutes and then every minute, the rates of empty pumps, all `PeekMessageA` calls, and `SDL_GameControllerUpdate` calls.
+  - Symbols come from `Ship\Hades2.pdb` with the `pdb` crate, used only if its GUID and age match the executable's CodeView record. The Lua C API is found under its plain C names (`lua_pcallk`, `luaL_loadbufferx`).
+  - When the dev server marker exists, the game is given `/RequireFocusToUpdate=false`, so no Steam launch option is needed.
+- Result: passed 2026-10-02. The first tick came 3.3 seconds after loading, on the main thread, and `Hades2AccessNative` was installed in the first Lua environment. Empty pumps ran at 676 a second while the game started, then a steady 60 at the menu (one per frame, matching the display), and `PeekMessageA` calls barely more. `SDL_GameControllerUpdate` was never called, even with a gamepad connected, so it could not have been the tick. With the game in the background, `scripts/dev.sh eval` answered at the menu. Loading the save was seen as a new Lua environment (generation 1), the bridge was installed again in it at once, and eval then read the run (`F_Combat19`). Learned:
+  - The game logs every argument it parsed (`OptionSet.cpp`) in `Hades II.log`. Hooking `GetCommandLineA` to add `/RequireFocusToUpdate=false` did nothing, and the game froze in the background: the engine reads the C runtime's `argc` and `argv`, which its startup code fetches with `__p___argc` and `__p___argv`. Those imports now return the real arguments plus ours (`cmdline.rs`).
 
 ### W3, speech (S5)
 
 - Question: does Prism on Windows speak through the running screen reader?
 - Approach: `prism.dll` in the install directory; `native/core/src/speech.rs` already loads it through `native/core/src/dylib.rs`.
 - Pass: the mod speaks through NVDA, and through JAWS or SAPI when NVDA is not running.
-- Result: not started.
+- Result: passed 2026-10-02 with JAWS, after a fix. Prism 0.18.1 (from another project; its C API matches what `speech.rs` calls, including error 15 for already initialized) is in the install directory. Every main menu and Options focus move was spoken. NVDA and Windows' built-in voice were not tried.
+  - First launch, 2026-10-02: failed. Prism picked JAWS, but the game crashed inside `prism_backend_output` when the menu hook first spoke ("Play"). The backend was set up on Prism's loading thread and called from the game's main thread; the JAWS backend (a COM interface) must be called from the thread that set it up. Fixed by making one speech thread load Prism and make every call, with callers queueing lines (`core/src/speech.rs`). This also changes the Mac, where output used to run on the main thread; recheck S5 there.
 
 ### W4, reading focus on Lua screens (S6)
 
 - Question: does S6's `OnMouseOver` listener behave the same on Windows?
 - Approach: `scripts/spikes/focus-listener.lua`, `start-run.lua`, `spawn-boon.lua` and `open-inventory.lua`.
 - Pass: boon names and inventory items are spoken as the player moves through them.
-- Result: not started.
+- Result: skipped (user decision, 2026-10-02): it runs only the game's Lua, which is the same on both platforms, so it tests nothing Windows-specific.
 
 ### W5, owning input (S7)
 
 - Question: can we see the keyboard and gamepad before the game, hide what the mod uses, and press keys and buttons for the game?
 - Approach: keyboard through the `PeekMessageA` import entry (W0): report `WM_KEYDOWN`, `WM_KEYUP` and `WM_CHAR` messages, drop swallowed ones, and return injected ones. Gamepads through the import entries for `SDL_GameControllerGetButton` and `GetAxis`, as on Mac. `native/core/src/input.rs` already holds the platform-independent part.
 - Pass: as S7: presses reach the mod's log, swallowed keys and buttons do not move the menu, and injected keys (including a held key with repeats) and buttons move it and confirm.
-- Result: not started.
+- Code: `native/windows/src/input.rs` and the pump in `messages.rs`.
+- Decisions (2026-10-02, before testing): key codes are Windows virtual keys (`VK_*`). Injected keys are returned from `PeekMessageA` as `WM_KEYDOWN` and `WM_KEYUP` messages addressed to the game window (learned from real key messages, or else the main thread's first visible window), with a real scan code and the repeat and release bits. Because the game also imports `GetKeyState`, that import is replaced too: injected held keys read as down, swallowed keys as up, and each key the game polls is logged once, to learn whether it polls keys as well as taking messages. `core::input::key_held_override` answers it.
+- Result: passed 2026-10-02, at the main menu and Options, by ear and in the input record. Learned:
+  - Keyboard: every key press reached the mod as messages. The game never called `GetKeyState` during the tests, so it takes keys only as messages. Injected S and W each moved the menu once, a held S (3 seconds) repeated like a real key (22 moves), and an injected Return on Options opened it. With S and W swallowed, the player's own presses were recorded as swallowed and moved nothing.
+  - Injected keys only act while the game window is active: sent with the game in the background, they reached the pump but the menu ignored them. A player always has the game in front, so this matters only for testing from the terminal.
+  - Gamepad: d-pad up and down arrived as buttons 11 and 12, as on Mac. With buttons 11 and 12 and axes 0 and 1 swallowed, the player's d-pad and stick moved nothing, and an injected d-pad down held for 3 seconds scrolled the menu 7 times. The game reads buttons without calling `SDL_GameControllerUpdate`.
 
 ### W6, the C++ menus (S8)
 
 - Question: does replacing `OnSelected` in the component classes' virtual tables catch every highlight move on Windows, and what are the Windows field offsets?
 - Approach: the table addresses from the PDB, the entry index found by matching the implementation addresses as on Mac, and the field offsets read from the Windows `ToString` methods. Virtual tables are in read-only data; `VirtualProtect` opens the page for the write.
 - Pass: main menu buttons and settings controls are spoken with their values, as on Mac.
-- Result: not started.
+- Code: `native/windows/src/menus.rs`.
+- Result: passed 2026-10-02. The hook went into all six tables at entry 22, the Mac's index too. The main menu buttons were spoken with their text (`PlayGameButton` "Play", `SettingsButton` "Options", `WebsiteButton` "Website", `ExitButton` "Quit"), and Options read the same way as on Mac, with the same gaps S8 lists for Phase 2 (sliders name only their option, such as `MusicVolume`).
+- Found before testing (2026-10-02, build 25481925): the PDB names the same six tables and four `OnSelected` implementations as the Mac. The field offsets are the Mac's: `GUIComponent::ToString` takes the data name at + 0x90, `MiscSettingsScreen::UpdateButtonStates` reads + 0x4a0, and Hell2Modding's `tolk.hpp` records the button's text box at + 0x580 and the text at + 0x5a8. MSVC table symbols point at the first entry, with no offset-to-top before it.
 
 ### W7, teleport (S9)
 
 - Question: does S9's teleport hold on Windows?
 - Approach: `scripts/spikes/teleport.lua` and `usable.lua`.
 - Pass: teleports in the Crossroads and a run land with the target active for interact.
-- Result: not started.
+- Result: skipped (user decision, 2026-10-02), as W4.
 
 ### W8, our own sound (S10)
 
 - Question: can we reach the game's FMOD core system on Windows and play the chime positioned in the world?
 - Approach: the core system pointer from the PDB global, the C exports of the game's `fmod.dll`; `native/core/src/audio.rs` should work as it is. Check the listener with `scripts/spikes/listener.lua`.
 - Pass: the chime pans as the player walks past it, and `scripts/spikes/beacon.lua` plays the game's coin sound and the chime at the same object.
-- Result: not started.
+- Found before testing (2026-10-02, build 25481925): `AudioManager::SetListenerLocation` stores the listener at `mListenerLocation` and reads its height from `AudioData::Data + 0x10`, as on Mac; it then calls FMOD Studio's `setListenerAttributes` with (x, height, -y). The FMOD exports are looked up in the game's own `Ship\fmod.dll`.
+- Result: passed 2026-10-02, in `F_Combat19`, by ear. The FMOD exports resolved from `Ship\fmod.dll`, the chime was created (exinfo size 224, as on Mac), and four chimes played 700 units to the hero's left and right in turn were heard alternating sides. `Hades2AccessNative.listener()` read the hero's position and a height of 500, as on Mac. Not repeated here, because they are not Windows-specific: walking past a sound, and comparing with the game's own sounds through `beacon.lua`.

@@ -60,8 +60,32 @@ pub fn is_main_thread() -> bool {
     unsafe { pthread_main_np() == 1 }
 }
 
-/// Windows has no direct test; spike W2 records the game's main thread.
-#[cfg(not(target_os = "macos"))]
+/// The game's main thread on Windows, which has no direct test; the entry
+/// layer records it with [`set_main_thread`]. Zero until then.
+#[cfg(windows)]
+static MAIN_THREAD: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+#[cfg(windows)]
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn GetCurrentThreadId() -> u32;
+}
+
+/// Records the calling thread as the game's main thread.
+#[cfg(windows)]
+pub fn set_main_thread() {
+    // SAFETY: GetCurrentThreadId takes no arguments.
+    MAIN_THREAD.store(unsafe { GetCurrentThreadId() }, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[cfg(windows)]
+pub fn is_main_thread() -> bool {
+    let main = MAIN_THREAD.load(std::sync::atomic::Ordering::Relaxed);
+    // SAFETY: as above.
+    main != 0 && main == unsafe { GetCurrentThreadId() }
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
 pub fn is_main_thread() -> bool {
     false
 }

@@ -6,12 +6,20 @@
 //! `prism-plugins` folder of the install directory; every shared library
 //! there is registered before Prism chooses. Prism is loaded at run
 //! time, so a missing or broken copy disables speech instead of stopping the
-//! game from launching. It starts on its own thread; text spoken before it is
-//! ready is held (the latest line wins) and spoken once it is.
+//! game from launching.
+//!
+//! One thread, the speech thread, loads Prism and makes every call into it.
+//! Screen reader interfaces may only work on the thread that set them up:
+//! calling the JAWS backend from the game's main thread after setting it up
+//! on another crashed the game on Windows. Callers queue lines for the
+//! speech thread, which also keeps a slow screen reader from stalling the
+//! game. Lines queued before Prism is ready are dropped except the latest,
+//! which is spoken once it is.
 
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{LazyLock, Mutex};
 
 use crate::dylib::{self, Library};
 use crate::log;
@@ -44,49 +52,59 @@ type BackendStop = unsafe extern "C" fn(*mut c_void) -> c_int;
 /// `PRISM_ERROR_ALREADY_INITIALIZED`: the backend was already up, which is fine.
 const PRISM_ERROR_ALREADY_INITIALIZED: c_int = 15;
 
+/// A Prism backend, used only on the speech thread.
 struct Backend {
     handle: *mut c_void,
     output: BackendOutput,
     stop: BackendStop,
 }
 
-// SAFETY: the backend is only used under the STATE mutex.
-unsafe impl Send for Backend {}
-
-enum State {
-    Starting { pending: Option<(String, bool)> },
-    Ready(Backend),
-    Failed,
+enum Command {
+    Speak { text: String, interrupt: bool },
+    Stop,
 }
 
-static STATE: Mutex<State> = Mutex::new(State::Starting { pending: None });
+/// The queue to the speech thread. The receiver waits here until [`start`]
+/// hands it to the thread, so lines spoken earlier are not lost.
+struct Queue {
+    sender: Sender<Command>,
+    receiver: Option<Receiver<Command>>,
+}
 
-/// Loads Prism on a background thread, registering every backend plugin in
-/// `plugin_dir`.
+static QUEUE: LazyLock<Mutex<Queue>> = LazyLock::new(|| {
+    let (sender, receiver) = mpsc::channel();
+    Mutex::new(Queue { sender, receiver: Some(receiver) })
+});
+
+/// Starts the speech thread, which loads Prism, registering every backend
+/// plugin in `plugin_dir`, then speaks queued lines.
 pub fn start(prism: PathBuf, plugin_dir: PathBuf) {
-    let spawned = std::thread::Builder::new()
-        .name("speech-init".into())
-        .spawn(move || {
-            let plugins = plugins_in(&plugin_dir);
-            let result = unsafe { load(&prism, &plugins) };
-            let Ok(mut state) = STATE.lock() else { return };
-            let pending = match &mut *state {
-                State::Starting { pending } => pending.take(),
-                _ => None,
-            };
-            match result {
-                Ok(backend) => {
-                    if let Some((text, interrupt)) = pending {
-                        output(&backend, &text, interrupt);
-                    }
-                    *state = State::Ready(backend);
-                }
-                Err(err) => {
-                    log::log(&format!("speech disabled: {err}"));
-                    *state = State::Failed;
-                }
+    let Some(receiver) = QUEUE.lock().ok().and_then(|mut queue| queue.receiver.take()) else {
+        log::log("speech already started");
+        return;
+    };
+    let spawned = std::thread::Builder::new().name("speech".into()).spawn(move || {
+        let plugins = plugins_in(&plugin_dir);
+        // When loading fails the receiver is dropped here, and later lines
+        // are discarded as they are queued.
+        let backend = match unsafe { load(&prism, &plugins) } {
+            Ok(backend) => backend,
+            Err(err) => {
+                log::log(&format!("speech disabled: {err}"));
+                return;
             }
-        });
+        };
+        let latest = receiver.try_iter().filter(|command| matches!(command, Command::Speak { .. })).last();
+        for command in latest.into_iter().chain(receiver) {
+            match command {
+                Command::Speak { text, interrupt } => output(&backend, &text, interrupt),
+                // SAFETY: a live backend handle from Prism.
+                Command::Stop => unsafe {
+                    (backend.stop)(backend.handle);
+                },
+            }
+        }
+    });
     if let Err(err) = spawned {
         log::log(&format!("speech disabled: cannot start thread: {err}"));
     }
@@ -95,20 +113,17 @@ pub fn start(prism: PathBuf, plugin_dir: PathBuf) {
 /// Speaks text through the screen reader. `interrupt` cuts off speech in
 /// progress; otherwise the screen reader queues it.
 pub fn speak(text: &str, interrupt: bool) {
-    let Ok(mut state) = STATE.lock() else { return };
-    match &mut *state {
-        State::Ready(backend) => output(backend, text, interrupt),
-        State::Starting { pending } => *pending = Some((text.to_owned(), interrupt)),
-        State::Failed => {}
-    }
+    send(Command::Speak { text: text.to_owned(), interrupt });
 }
 
 /// Silences speech in progress.
 pub fn stop() {
-    let Ok(state) = STATE.lock() else { return };
-    if let State::Ready(backend) = &*state {
-        // SAFETY: a live backend handle from Prism.
-        unsafe { (backend.stop)(backend.handle) };
+    send(Command::Stop);
+}
+
+fn send(command: Command) {
+    if let Ok(queue) = QUEUE.lock() {
+        let _ = queue.sender.send(command);
     }
 }
 

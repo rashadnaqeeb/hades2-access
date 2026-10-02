@@ -2,7 +2,7 @@
 //!
 //! Native code provides capabilities (logging, speech, input, persistence,
 //! audio, the dev server) and holds no game behavior; behavior lives in the
-//! Lua mod. Platform entry crates (`native/macos`, later `native/windows`) are
+//! Lua mod. Platform entry crates (`native/macos`, `native/windows`) are
 //! thin layers that call into this crate.
 //!
 //! The `devserver` feature compiles in the development server; player builds

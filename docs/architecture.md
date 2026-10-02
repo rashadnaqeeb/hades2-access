@@ -1,6 +1,6 @@
 # Hades 2 Access: architecture and roadmap
 
-Status (2026-10-02): framework plan. Every Mac proof of concept has passed (S1 to S10: injection, the frame tick, safe Lua access, the dev server, speech, reading focus on Lua screens, owning input, reading the C++ menus, teleport, and the mod's own positioned sound); their results are in `docs/spikes.md`. The Windows spikes are next, on a Windows PC; W0 (inspecting the Windows build) has passed. Anything not yet proven by a spike is a design intention, not a fact.
+Status (2026-10-02): framework plan. Every Mac proof of concept has passed (S1 to S10: injection, the frame tick, safe Lua access, the dev server, speech, reading focus on Lua screens, owning input, reading the C++ menus, teleport, and the mod's own positioned sound); their results are in `docs/spikes.md`. The Windows spikes (W0 to W8) passed on a Windows PC the same day. Anything not yet proven by a spike is a design intention, not a fact.
 
 ## Goals
 
@@ -43,7 +43,7 @@ Three layers, each with a narrow interface to the next.
 
 There is one shared core crate plus a thin entry crate per platform, as in VoiceUnder. It provides capabilities and holds no game behavior. Its responsibilities:
 
-- Get into the process: a dylib on Mac, a proxy DLL on Windows.
+- Get into the process: a dylib on Mac, a proxy DLL on Windows (`winmm.dll` in the game's `Ship` folder, forwarding every winmm export to the real DLL).
 - Find engine addresses: the Mach-O symbol table on Mac, the PDB on Windows. A missing symbol disables one feature and is logged; it never crashes.
 - Run a per-frame tick on the game's main thread. On Mac this replaces the implementation of `-[MetalKitApplication update]` through the Objective-C runtime, which changes no code pages.
 - Gate every call into Lua. Native code enters Lua only from the tick, and only while `sIsParsingScripts` is 0, the frame rate is normal (the engine is not in its loading loop), and the state's `nCcalls` is 0. Each drop of `sIsParsingScripts` from 1 to 0 marks a fresh Lua environment.
@@ -296,6 +296,7 @@ Parts marked "later" do not exist yet.
   - `macos/deploy.sh` builds and installs into `~/Library/Application Support/Hades2Access/`
   - `macos/Hades2Access.app` is the launcher Steam's launch option points at
   - `macos/backup-saves.sh` backs up the save folder
+  - `windows/deploy.sh` builds and installs `Ship\winmm.dll` and the `Hades2Access` folder beside `Ship`; `windows/backup-saves.sh` backs up the save folder
   - `dev.sh` talks to the dev server
   - `spikes/` holds the Lua that sets up and checks each spike, for repeating them on Windows
   - `fetch-reference.sh` recreates `reference/`
@@ -313,7 +314,7 @@ Proofs of concept come in stages, each gating the phase that needs it. Their que
 - Stage B (S6 to S8, Mac) gates Phase 2.
 - Stage C (S9, Mac) gates Phase 3.
 - Stage D (S10, Mac) gates Phase 4.
-- Every Mac spike passed by 2026-10-02. The Windows spikes (W0 to W8) come next and gate Phase 1 (user decision, 2026-10-02), so the foundation is built knowing both platforms. Windows work waited until then (user decision, 2026-10-01).
+- Every Mac spike passed by 2026-10-02, and the Windows spikes (W0 to W8) the same day. They gated Phase 1 (user decision, 2026-10-02), so the foundation is built knowing both platforms. Windows work waited until then (user decision, 2026-10-01).
 
 ### Phase 1: foundation
 

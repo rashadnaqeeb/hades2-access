@@ -6,7 +6,10 @@
 //! This crate holds only what is inherently macOS: the dylib constructor, the
 //! Objective-C method replacements (frame tick, keyboard), dyld interposing
 //! (gamepad), the C++ menu hook, and the Mach-O symbol reader.
-//! Everything else lives in `hades2access-core`.
+//! Everything else lives in `hades2access-core`. On other platforms the
+//! crate is empty, so the whole workspace builds everywhere.
+
+#![cfg(target_os = "macos")]
 
 use hades2access_core::{audio, log, lua, paths, speech};
 

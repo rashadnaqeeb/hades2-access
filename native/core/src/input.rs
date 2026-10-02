@@ -6,8 +6,8 @@
 //! not also act on them. Platform layers also take injected input from here,
 //! so the mod (or the dev server) can press game keys and buttons.
 //!
-//! Key codes are platform virtual key codes (macOS `kVK_*`); buttons and axes
-//! are SDL game controller enums.
+//! Key codes are platform virtual key codes (macOS `kVK_*`, Windows `VK_*`);
+//! buttons and axes are SDL game controller enums.
 
 use std::collections::{HashSet, VecDeque};
 use std::sync::{LazyLock, Mutex};
@@ -114,6 +114,17 @@ pub fn next_injected_key() -> Option<InjectedKey> {
         }
     }
     None
+}
+
+/// For a game that also polls key state (Windows' `GetKeyState`): whether
+/// it must see the key as held. Some(true) while an injected press holds it,
+/// Some(false) while it is swallowed, None to report the real state.
+pub fn key_held_override(code: u16) -> Option<bool> {
+    let state = STATE.lock().ok()?;
+    if state.held_keys.iter().any(|key| key.code == code && key.down_sent) {
+        return Some(true);
+    }
+    state.swallowed_keys.contains(&code).then_some(false)
 }
 
 /// Filters a gamepad button read by the game.
