@@ -174,7 +174,7 @@ function menus.value_with_help(event)
     end
     local value = config(event.option)
     local help = type(value) == "string" and game_text(value, true) or nil
-    return message.join(", ", menus.value(event), help)
+    return message.join("list", menus.value(event), help)
 end
 
 local TYPES = { slider = "slider", numbox = "choice", dropdown = "choice" }
@@ -193,7 +193,7 @@ function menus.control(event)
     local slot = SLOT_BUTTONS[event.name]
     if slot and event.index > 0 then
         local number = message.t(slot.key, { number = event.index })
-        label = slot.text and event.label ~= "" and message.join(", ", number, message.raw(event.label)) or number
+        label = slot.text and event.label ~= "" and message.join("list", number, message.raw(event.label)) or number
         return controls.make("button", { label = label })
     end
     if event.kind == "remap" then
@@ -362,7 +362,7 @@ local function follow_screen_text()
     end
     texts = now
     if #changed > 0 then
-        local msg = message.join(", ", table.unpack(changed))
+        local msg = message.join("list", table.unpack(changed))
         heard = heard .. "\n" .. msg:resolve()
         speech.say(msg)
     end
@@ -404,7 +404,7 @@ function menus.tick()
                 before[#before + 1] = part
             end
             pending = nil
-            say_heard(message.join(", ", table.unpack(before)))
+            say_heard(message.join("list", table.unpack(before)))
         end
         return
     end

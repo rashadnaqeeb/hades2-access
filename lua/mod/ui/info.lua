@@ -69,7 +69,7 @@ function info.details(item)
         pieces[#pieces + 1] = note
     end
     pieces[#pieces + 1] = item.flavor
-    return message.join(", ", table.unpack(pieces, 1, #pieces))
+    return message.join("list", table.unpack(pieces, 1, #pieces))
 end
 
 -- The definitions of the keywords an item's text uses, as one Message
@@ -83,7 +83,7 @@ function info.tooltips(item)
             pieces[#pieces + 1] = message.t("item.keyword", { name = message.game(keyword), definition = definition })
         end
     end
-    return message.join(", ", table.unpack(pieces, 1, #pieces))
+    return message.join("list", table.unpack(pieces, 1, #pieces))
 end
 
 -- A part reading the item snapshot, silent when there is none (its

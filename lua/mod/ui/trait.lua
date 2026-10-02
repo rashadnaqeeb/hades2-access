@@ -54,7 +54,7 @@ function trait.partners(name, source)
     if #names == 0 then
         return nil
     end
-    return message.join(", ", table.unpack(names))
+    return message.join("list", table.unpack(names))
 end
 
 -- An item (mod.ui.info) from a component's boxes. options: name (a Message
@@ -106,12 +106,12 @@ function trait.item(boxes, options)
             i = i + 1
         end
     end
-    item.description = message.join(" ", table.unpack(descriptions))
+    item.description = message.join("words", table.unpack(descriptions))
     local base = type(data) == "table" and type(data.Name) == "string" and (rawget(_G, "TraitData") or {})[data.Name]
     if type(base) == "table" and base.IsDuoBoon then
         local partners = trait.partners(data.Name, options.source)
         if partners then
-            item.rarity = message.join(" ", item.rarity, message.t("item.with", { names = partners }))
+            item.rarity = message.join("words", item.rarity, message.t("item.with", { names = partners }))
         end
     end
     return item

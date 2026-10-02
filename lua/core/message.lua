@@ -12,8 +12,12 @@
 --   through, never re-translated.
 -- - message.raw(text, vars): text that is already in the player's language,
 --   such as a name read from the game.
--- - message.join(separator, ...): parts joined, skipping nil and empty ones.
---   a .. b joins two messages with a space.
+-- - message.join(punctuation, ...): parts joined, skipping nil and empty
+--   ones. punctuation names what joins them in the player's language
+--   (core.locale.punctuation): "list" between items or facts ("a, b"),
+--   "words" between words ("Rare with Zeus"; no space in Chinese). Never a
+--   literal separator: languages punctuate differently. a .. b joins two
+--   messages as "words".
 -- Variables are messages too (any other value is shown with tostring), and
 -- are resolved when the template is.
 --
@@ -92,7 +96,8 @@ end
 
 message.empty = new({ kind = "raw", text = "" })
 
-function message.join(separator, ...)
+function message.join(punctuation, ...)
+    assert(locale.PUNCTUATION[punctuation], "message.join: unknown punctuation " .. tostring(punctuation))
     local parts = {}
     for i = 1, select("#", ...) do
         local part = to_message((select(i, ...)))
@@ -106,11 +111,11 @@ function message.join(separator, ...)
     if #parts == 1 then
         return parts[1]
     end
-    return new({ kind = "join", parts = parts, separator = separator })
+    return new({ kind = "join", parts = parts, punctuation = punctuation })
 end
 
 Message.__concat = function(a, b)
-    return message.join(" ", a, b)
+    return message.join("words", a, b)
 end
 
 -- Every message a message is built from, at any depth (the parts of joins
@@ -145,20 +150,21 @@ function Message:resolve_raw()
                 texts[#texts + 1] = resolved
             end
         end
-        return table.concat(texts, self.separator)
+        return table.concat(texts, locale.punctuation(self.punctuation))
     end
     if kind == "game" then
         return game_lookup and game_lookup(self.key, self.options) or ""
     end
-    local template
+    local template, language
     if kind == "raw" then
         template = self.text
     elseif kind == "localized" then
-        template = locale.get(self.table_name, self.key) or self.key
+        template, language = locale.get(self.table_name, self.key)
+        template = template or self.key
     end
     return locale.format(template, self.vars, function(value)
         return value:resolve()
-    end)
+    end, language)
 end
 
 -- The text to speak: resolved, with markup cleaned (game text arrives

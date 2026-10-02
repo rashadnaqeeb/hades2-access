@@ -80,12 +80,12 @@ local function requirements(screen)
             local line = textboxes.message(box)
             local name = type(box.value) == "table" and box.value.TraitName
             if name and has and has(name) then
-                line = message.join(", ", line, message.t("state.owned"))
+                line = message.join("list", line, message.t("state.owned"))
             end
             lines[#lines + 1] = line
         end
     end
-    return message.join(", ", table.unpack(lines, 1, #lines))
+    return message.join("list", table.unpack(lines, 1, #lines))
 end
 
 local function boon_item(name)

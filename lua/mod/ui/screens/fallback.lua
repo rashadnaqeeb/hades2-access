@@ -58,7 +58,7 @@ local function panel_since(screen, mark)
             lines[#lines + 1] = line
         end
     end
-    return message.join(", ", table.unpack(lines, 1, #lines))
+    return message.join("list", table.unpack(lines, 1, #lines))
 end
 
 -- A control for one of the screen's buttons. options.hover = false keeps
@@ -70,7 +70,7 @@ function fallback.button(name, key, component, options)
     local hover = fields.land
     fields.label = game.label(component) or message.raw(tostring(key))
     fields.details = function()
-        return message.join(", ", table.unpack(textboxes.lines(id).hidden))
+        return message.join("list", table.unpack(textboxes.lines(id).hidden))
     end
     fields.panel = function()
         local screen = game.screen(name)

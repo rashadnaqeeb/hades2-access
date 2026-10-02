@@ -194,7 +194,7 @@ function announcer.leaf(node)
             pieces[#pieces + 1] = piece
         end
     end
-    local joined = message.join(", ", table.unpack(pieces, 1, #pieces))
+    local joined = message.join("list", table.unpack(pieces, 1, #pieces))
     if joined:resolve() == "" then
         return nil
     end
@@ -210,7 +210,7 @@ function announcer.deferred(node)
             pieces[#pieces + 1] = announcer.part_text(part, snapshot)
         end
     end
-    local joined = message.join(", ", table.unpack(pieces, 1, #pieces))
+    local joined = message.join("list", table.unpack(pieces, 1, #pieces))
     if joined:resolve() == "" then
         return nil
     end
@@ -281,7 +281,7 @@ function announcer.compose(from_path, to, edge_label)
             end
         end
     end
-    local joined = message.join(", ", table.unpack(pieces, 1, #to_path + 2))
+    local joined = message.join("list", table.unpack(pieces, 1, #to_path + 2))
     if joined:resolve() == "" then
         return nil
     end

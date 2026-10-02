@@ -10,6 +10,13 @@
 -- read by the fallback until it closes, so one broken adapter costs only
 -- its own screen's detail.
 --
+-- A screen is read once the game has finished building it (an adapter's
+-- ready, by default its input loop having started). Until then it holds
+-- the cursor back from the screens beneath it. A screen that never starts
+-- the loop (Dialog has none) would stay silent, so one still not ready
+-- after NOT_READY_WARNING seconds is logged once by name: it needs an
+-- adapter with its own ready.
+--
 -- The cursor itself is core.graph.navigator, one per mod load, which keeps
 -- each open screen's place. A screen's title is spoken when it first gets
 -- the cursor; the navigator then announces where focus landed.
@@ -28,12 +35,15 @@ local fallback = require("mod.ui.screens.fallback")
 local game = require("mod.ui.game")
 local log = require("core.log")
 local menus = require("mod.ui.menus")
+local native = require("mod.native")
 local navigator = require("core.graph.navigator")
 local presentation = require("mod.ui.presentation")
 local speech = require("mod.speech")
 
 -- The adapters, by file in mod/ui/screens.
 local ADAPTERS = { "upgrade_choice", "boon_info" }
+
+local NOT_READY_WARNING = 3
 
 local screens = {}
 
@@ -44,6 +54,7 @@ local focused_key = nil
 local open = {} -- instance key -> true for game screens seen open
 local introduced = {} -- instance key -> true once its title was spoken
 local broken = {} -- instance key -> true once its adapter failed
+local waiting = {} -- instance key -> when it was first seen not ready
 
 function screens.register(adapter)
     adapters[adapter.name] = adapter
@@ -90,10 +101,25 @@ end
 
 local function ready(name, screen)
     local adapter = adapters[name]
+    local is_ready
     if adapter and adapter.ready then
-        return adapter.ready(screen)
+        is_ready = adapter.ready(screen)
+    else
+        is_ready = screen.KeepOpen == true
     end
-    return screen.KeepOpen == true
+    local key = game.instance_key(name, screen)
+    if is_ready then
+        waiting[key] = nil
+        return true
+    end
+    local now = native.clock()
+    waiting[key] = waiting[key] or now
+    if now - waiting[key] >= NOT_READY_WARNING then
+        log.warn_once("screen not ready:" .. name,
+            "screen %s is open but not ready after %d seconds; the screens beneath it are silent", name,
+            NOT_READY_WARNING)
+    end
+    return false
 end
 
 local function find_top()
@@ -134,6 +160,11 @@ local function forget_closed()
             introduced[key] = nil
             broken[key] = nil
             nav:closed(key)
+        end
+    end
+    for key in pairs(waiting) do
+        if not alive[key] then
+            waiting[key] = nil
         end
     end
 end
@@ -195,6 +226,7 @@ function screens.load(input)
     open = {}
     introduced = {}
     broken = {}
+    waiting = {}
     focused_key = nil
     nav = navigator.new(presentation.navigator_hooks())
     -- The arrows, the game's own W, A, S and D, the d-pad and the left

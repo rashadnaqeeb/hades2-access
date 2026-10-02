@@ -28,7 +28,7 @@ local function text_of(screen, key)
 end
 
 function adapter.title(screen)
-    return message.join(", ", text_of(screen, "TitleText"), text_of(screen, "FlavorText"))
+    return message.join("list", text_of(screen, "TitleText"), text_of(screen, "FlavorText"))
 end
 
 local function boon_item(screen, button)
@@ -39,7 +39,7 @@ local function boon_item(screen, button)
     -- The silent tooltips are short and matter to the choice (what it
     -- replaces), so they are spoken with the boon rather than kept apart.
     if #item.notes > 0 then
-        item.state = message.join(", ", table.unpack(item.notes))
+        item.state = message.join("list", table.unpack(item.notes))
     end
     item.notes = nil
     local blocked = screen.BlockedIndexes

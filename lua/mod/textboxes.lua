@@ -263,7 +263,7 @@ end
 
 -- A stat line's text: the two boxes joined.
 function textboxes.stat_line(box, next_box)
-    return message.join(" ", textboxes.message(box), textboxes.message(next_box))
+    return message.join("words", textboxes.message(box), textboxes.message(next_box))
 end
 
 -- A component's text as lines: { visible = { Message... }, hidden = {
@@ -292,7 +292,7 @@ end
 
 -- All of a component's visible text as one Message.
 function textboxes.text(id)
-    return message.join(", ", table.unpack(textboxes.lines(id).visible))
+    return message.join("list", table.unpack(textboxes.lines(id).visible))
 end
 
 function textboxes.describe()

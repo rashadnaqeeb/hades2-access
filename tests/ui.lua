@@ -31,6 +31,8 @@ ui.TEXT = {
     BoonD = { "Bolt D", "Does D." },
     BoonInfo_OneOf = { "One of the following:" },
     BoonInfo_BulletPoint = { "{$TempTextData.TraitName}" },
+    Health = { "{!Icons.Health} Life" },
+    HealButton = { "Restore 10{!Icons.Health}" },
 }
 
 function ui.setup()

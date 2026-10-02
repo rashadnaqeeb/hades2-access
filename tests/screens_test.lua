@@ -149,3 +149,44 @@ test("a failing stage of the tick leaves the keys working", function()
     eq(sim.spoken[#sim.spoken], "! Storm Cast, Common, 2 of 2, Your cast strikes.")
     eq(logged_count(sim, "language broke"), 1)
 end)
+
+test("an icon is spoken as the game's words for it, which show the icon too", function()
+    local sim = setup()
+    local G = sim.G
+    G.ActiveScreens.Shop = {
+        Name = "Shop",
+        KeepOpen = true,
+        Components = { Heal = { Id = 60, OnPressedFunctionName = "Buy", X = 0, Y = 0 } },
+    }
+    G.ActiveScreenOrder[1] = "Shop"
+    G.CreateTextBox({ Id = 60, Text = "HealButton" })
+    sim.spoken = {}
+    sim.host.tick(0.016, 0)
+    eq(sim.spoken[1], "Restore 10 Life, button")
+end)
+
+test("a screen that never becomes ready is logged once, by name", function()
+    local sim = setup()
+    local G = sim.G
+    G.ActiveScreens.Dialog = { Name = "Dialog", Components = {} }
+    G.ActiveScreenOrder[1] = "Dialog"
+    local function warnings()
+        local count = 0
+        for _, line in ipairs(sim.logged) do
+            if line:find("screen Dialog is open but not ready", 1, true) then
+                count = count + 1
+            end
+        end
+        return count
+    end
+    sim.time = 10
+    sim.host.tick(0.016, 0)
+    sim.time = 12
+    sim.host.tick(0.016, 0)
+    eq(warnings(), 0)
+    sim.time = 13
+    sim.host.tick(0.016, 0)
+    sim.time = 20
+    sim.host.tick(0.016, 0)
+    eq(warnings(), 1)
+end)

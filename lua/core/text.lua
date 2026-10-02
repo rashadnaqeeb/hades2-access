@@ -18,6 +18,8 @@
 -- %l: those depend on the C locale, and on macOS %s matched byte 0xA0 inside
 -- UTF-8 letters and corrupted them.
 
+local locale = require("core.locale")
+
 local text = {}
 
 -- Spacing: ASCII whitespace and the no-break space.
@@ -57,20 +59,42 @@ local function replace_braces(source, resolve)
     end))
 end
 
--- A line break: a sentence break unless the text before already ends in
--- punctuation.
+-- Marks that end a clause, after which a line break needs no sentence
+-- break of its own: ASCII, and the full-width forms Chinese, Japanese and
+-- Korean text uses (。、！？：；，．) and the ellipsis.
+local END_MARKS = {
+    "\227\128\130", "\227\128\129", "\239\188\129", "\239\188\159", "\239\188\154",
+    "\239\188\155", "\239\188\140", "\239\188\142", "\226\128\166",
+}
+
+local function ends_clause(before)
+    if before:find("[.,;:!?]$") then
+        return true
+    end
+    for _, mark in ipairs(END_MARKS) do
+        if before:sub(-#mark) == mark then
+            return true
+        end
+    end
+    return false
+end
+
+-- A line break: the language's sentence break (locale "sentence"), or
+-- only the space between words when the text before already ends in a
+-- mark.
 local function break_lines(source)
     source = source:gsub("\\n", "\n"):gsub("\\break" .. SPACE .. "*%-?[0-9]*", "\n")
     -- A break with nothing after it ends nothing.
     source = source:gsub(SPACE .. "+$", "")
-    return (source:gsub("([^\n]?)" .. SPACE .. "*\n[\n \t\r\f\v]*", function(before)
-        if before == "" then
+    local original = source
+    return (original:gsub("()" .. SPACE .. "*\n[\n \t\r\f\v]*", function(at)
+        if at == 1 then
             return ""
         end
-        if before:find("^[.,;:!?]$") then
-            return before .. " "
+        if ends_clause(original:sub(1, at - 1)) then
+            return locale.punctuation("words")
         end
-        return before .. ". "
+        return locale.punctuation("sentence")
     end))
 end
 

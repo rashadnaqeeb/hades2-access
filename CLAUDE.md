@@ -54,9 +54,9 @@ History, spike results, the framework plan and the reasons behind decisions are 
 
 - `native/`: Rust. `loader` (shared) with `macos` and `windows` is the permanent loader: every hook, symbol lookup, the dev socket, and loading the core. `core` is a separate library holding every capability, loaded from a fresh copy (in the install directory's `loaded/` folder) and replaced by `/reload`. They meet only through `common/src/abi.rs`; change `ABI_VERSION` with any change there. Only loader changes need a relaunch.
 - `lua/host/host.lua`: the Lua host, permanent in each Lua environment: keeps wraps of game functions (each installed once, forwarding to the current module's handlers, reinstalled when the game re-runs its scripts) and loads, reloads and disposes the module.
-- `lua/core/`: pure Lua with no game or native references (json, text cleaner, game text filling, locale, Message, settings, keys, input actions, and `graph/`: the navigation graph, cursor, announcer and control types), unit-tested. `lua/mod/`: the module, entered at `mod/main.lua` (`load`, `tick`, `dispose`). Module files load with `require("core.text")`, each in its own environment over `_G`.
+- `lua/core/`: pure Lua with no game or native references (json, text cleaner, game text filling, locale and plural rules, Message, settings, keys, input actions, and `graph/`: the navigation graph, cursor, announcer and control types), unit-tested. `lua/mod/`: the module, entered at `mod/main.lua` (`load`, `tick`, `dispose`). Module files load with `require("core.text")`, each in its own environment over `_G`.
 - `lua/mod/ui/`: `screens.lua` picks the screen with the cursor and owns the navigator; `screens/` holds one adapter per game screen, with `fallback.lua` for the rest (and `fallback.buttons` for an adapter's plain buttons); `game.lua` finds, hovers and presses components (`game.bind` ties a control to one); `info.lua` turns any game thing (boon, keepsake, card) into an item whose control speaks all of it; `trait.lua` reads a boon from its text boxes; `presentation.lua` holds how the UI speaks, where the readout settings go; `menus.lua` follows the C++ menus. `lua/mod/controls.lua` names the game's controls and what they are bound to, for key binding rows and glyphs in text.
-- `locale/<lang>/<table>.json`: the mod's strings. `tests/`: Lua unit tests; `tests/sim.lua` simulates the game and `tests/ui.lua` holds the screen fixtures, with one test file per screen adapter.
+- `locale/<lang>/<table>.json`: the mod's strings; `docs/translating.md` is how Claude translates them, `scripts/locale-status.sh` reports problems and missing keys per language, and `tests/translations_test.lua` fails on any problem. `tests/`: Lua unit tests; `tests/sim.lua` simulates the game and `tests/ui.lua` holds the screen fixtures, with one test file per screen adapter.
 
 ## Paths
 
@@ -119,6 +119,7 @@ History, spike results, the framework plan and the reasons behind decisions are 
 - Isolate errors at every entry point with `xpcall` and a logged traceback.
 - Lua looks native functions up in `Hades2AccessNative` at each call (`mod/native.lua`); a reloaded core replaces the table.
 - Compose speech with `core.message` (join, variables); call `resolve()` only where text is spoken or logged.
+- Join speech with a punctuation name (`message.join("list", ...)` or `"words"`), never a literal separator: each language's `punctuation.json` says how it joins (Chinese lists with "，" and puts no space between words). A count in a mod string is a plural template, `{n} {n|boon|boons}`, with the forms `core.plural` gives each language.
 - In Lua patterns over text, never use `%s`, `%a`, `%w`, `%c`, `%p`, `%u` or `%l`: they depend on the C locale, and `%s` matched byte 0xA0 inside UTF-8 letters on macOS. Use explicit byte classes.
 - Match audio levels by ear, not by meter.
 - Record every spike's result, pass or fail, in `docs/devlog.md`.
