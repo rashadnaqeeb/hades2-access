@@ -10,6 +10,13 @@
 //! - `GET /log`: the mod's log file.
 //! - `POST /eval`: the body is Lua source, run in the game; the reply is its
 //!   printed output and results.
+//! - `GET /input`: recent key and gamepad events as the game would see them.
+//! - `POST /input/swallow-keys`, `/input/swallow-buttons`, `/input/swallow-axes`:
+//!   the body lists key codes, buttons, or axes to hide from the game (empty
+//!   to clear).
+//! - `POST /input/press-key`, `/input/press-button`: the body is one key code
+//!   or button to press for the game, optionally followed by how many
+//!   milliseconds to hold it.
 //!
 //! Compiled only with the `devserver` feature, which player builds leave out.
 
@@ -20,7 +27,7 @@ use std::sync::mpsc::{self, Sender};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use crate::{log, lua, paths};
+use crate::{input, log, lua, paths};
 
 pub const PORT: u16 = 8790;
 pub const MARKER: &str = "devserver.enable";
@@ -104,8 +111,53 @@ fn route(method: &str, path: &str, body: String) -> (&'static str, String) {
             _ => ("500 Internal Server Error", "cannot read the log\n".into()),
         },
         ("POST", "/eval") => ("200 OK", eval(body) + "\n"),
-        _ => ("404 Not Found", "routes: GET /health, GET /log, POST /eval\n".into()),
+        ("GET", "/input") => ("200 OK", input::recent()),
+        ("POST", "/input/swallow-keys") => {
+            input::set_swallowed_keys(numbers(&body));
+            ("200 OK", "ok\n".into())
+        }
+        ("POST", "/input/swallow-buttons") => {
+            input::set_swallowed_buttons(numbers(&body));
+            ("200 OK", "ok\n".into())
+        }
+        ("POST", "/input/swallow-axes") => {
+            input::set_swallowed_axes(numbers(&body));
+            ("200 OK", "ok\n".into())
+        }
+        ("POST", "/input/press-key") => match press(&body) {
+            Some((code, hold)) => {
+                input::press_key(code, hold);
+                ("200 OK", "ok\n".into())
+            }
+            None => ("400 Bad Request", "body must be a key code and optional milliseconds\n".into()),
+        },
+        ("POST", "/input/press-button") => match press(&body) {
+            Some((button, hold)) => {
+                input::press_button(button, hold);
+                ("200 OK", "ok\n".into())
+            }
+            None => ("400 Bad Request", "body must be a button and optional milliseconds\n".into()),
+        },
+        _ => ("404 Not Found", "routes: GET /health, GET /log, POST /eval, GET /input, POST /input/{swallow-keys,swallow-buttons,swallow-axes,press-key,press-button}\n".into()),
     }
+}
+
+/// Parses whitespace- or comma-separated numbers, skipping anything else.
+/// Parses a press body: a key code or button, then optional milliseconds.
+fn press<T: std::str::FromStr>(body: &str) -> Option<(T, Duration)> {
+    let mut parts = body.split(|c: char| c.is_whitespace() || c == ',').filter(|p| !p.is_empty());
+    let target = parts.next()?.parse().ok()?;
+    let hold = match parts.next() {
+        Some(ms) => Duration::from_millis(ms.parse().ok()?),
+        None => input::DEFAULT_PRESS,
+    };
+    Some((target, hold))
+}
+
+fn numbers<T: std::str::FromStr>(body: &str) -> Vec<T> {
+    body.split(|c: char| c.is_whitespace() || c == ',')
+        .filter_map(|part| part.parse().ok())
+        .collect()
 }
 
 fn eval(source: String) -> String {

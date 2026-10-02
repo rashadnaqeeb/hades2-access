@@ -101,8 +101,13 @@ Ground rules:
 
 - Question: can we see keyboard and gamepad input before the game, swallow only menu input, and synthesize game input? Does the game read the gamepad as SDL events or by polling button state?
 - Pass: arrows stop moving the game's menu cursor but still reach us, and the game reacts to a synthesized confirm.
-- Code: `native/core` (input).
-- Result: not started.
+- Code: `native/core/src/input.rs` and `native/macos/src/input.rs`; dev routes under `/input`.
+- Result: passed 2026-10-02, at the main menu, by ear: the menu's move sound told whether the game acted. The game's menus move with W, A, S and D, so those keys were used instead of arrows. A held synthesized key stood in for a synthesized confirm, because confirming at the main menu would load a save; both reach the game by the same path. Learned:
+  - Keyboard: replacing `-[NSApplication nextEventMatchingMask:untilDate:inMode:dequeue:]` sees every key event before the game, including the system's auto-repeats and modifier changes. Dropping a dequeued event (by asking the original again) hides it from the game completely.
+  - Synthesized keys: an `NSEvent` built with `keyEventWithType:...keyCode:` and returned from that method is acted on like a real key. A press whose down and up arrive in the same frame may be missed, so injected keys are held (100 ms by default) and repeated while held, as the system does (first repeat after 500 ms, then every 60 ms). Holding S for four seconds scrolled the menu for four seconds.
+  - Gamepad: the engine polls SDL every frame from `sgg::App::Update` (`SDL_GameControllerGetButton` and `GetAxis`, after `SDL_GameControllerUpdate`); it does not use SDL events. Dyld interposing both functions sees every press and stick read, hides swallowed buttons (as released) and axes (as centered), and makes injected buttons read as held. Swallowing d-pad up and down (buttons 11 and 12) and the left stick (axes 0 and 1) silenced the menu; an injected d-pad down held for three seconds scrolled it.
+  - The mod also sees the player's own Command, Control and Escape presses while the game is in front, such as when switching windows, so mod keys must ignore modifier combinations it does not use.
+  - Testing with sound: the game's music drowns out the menu sounds. `MusicVolume = 0.0` in `GlobalSettingsmacOS.sjson`, written while the game is closed, silences it; `SetConfigOption` at runtime changes the stored value but not the playing volume.
 
 ### S8, the C++ menus
 

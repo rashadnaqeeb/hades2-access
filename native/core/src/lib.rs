@@ -11,6 +11,7 @@
 pub mod bridge;
 #[cfg(feature = "devserver")]
 pub mod devserver;
+pub mod input;
 pub mod log;
 pub mod lua;
 pub mod paths;

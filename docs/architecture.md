@@ -1,6 +1,6 @@
 # Hades 2 Access: architecture and roadmap
 
-Status (2026-10-01): framework plan. Stage A of the Mac proofs of concept has passed (injection, the frame tick, safe Lua access, the dev server, and speech); the remaining spikes and their results are tracked in `docs/spikes.md`. Anything not yet proven by a spike is a design intention, not a fact.
+Status (2026-10-02): framework plan. Stage A of the Mac proofs of concept has passed (injection, the frame tick, safe Lua access, the dev server, and speech), and so have reading focus on Lua screens (S6) and owning input (S7); the remaining spikes and their results are tracked in `docs/spikes.md`. Anything not yet proven by a spike is a design intention, not a fact.
 
 ## Goals
 

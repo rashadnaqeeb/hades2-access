@@ -3,12 +3,15 @@
 //! Injected into the native arm64 `Hades II` executable with
 //! `DYLD_INSERT_LIBRARIES`; the game's entitlements allow DYLD environment
 //! variables and disable library validation, so an ad-hoc signed dylib loads.
-//! This crate holds only what is inherently macOS: the dylib constructor and
-//! the Objective-C method replacements.
+//! This crate holds only what is inherently macOS: the dylib constructor, the
+//! Objective-C method replacements (frame tick, keyboard), dyld interposing
+//! (gamepad), and the Mach-O symbol reader.
 //! Everything else lives in `hades2access-core`.
 
 use hades2access_core::{log, lua, paths, speech};
 
+mod input;
+mod objc;
 mod swizzle;
 mod symbols;
 
@@ -34,6 +37,7 @@ extern "C" fn init() {
     start_speech();
     resolve_lua();
     swizzle::install();
+    input::install();
     #[cfg(feature = "devserver")]
     hades2access_core::devserver::start_if_enabled();
 }
