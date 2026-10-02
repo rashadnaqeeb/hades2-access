@@ -1,6 +1,15 @@
 # Devlog
 
-Dated history, newest last. Durable facts, rules and traps are in `CLAUDE.md`; this file keeps how we got there, including every spike's question, pass test and result. Append; do not rewrite old entries except to mark them superseded.
+Dated history, newest last. Durable facts, rules and traps are in `CLAUDE.md`; this file keeps how we got there, including every spike's question, pass test and result. Append; do not rewrite old entries except to mark them superseded. The one exception is the list of live announcements to add, just below: a living list, an item leaving it when a dated entry records it done.
+
+## Live announcements to add
+
+Things the game shows as they happen, outside any screen the cursor is on, that the mod should speak as they happen: each needs a wrap after (or before) the game function that shows it, reading live game state.
+
+- Voice lines outside conversations, such as Melinoë's "see you" after one. They are subtitled through `PlaySpeech` with `UseSubtitles` (`PlayVoiceLines`, `AudioLogic.lua`), not the Dialog screen; speak them only with the game's Subtitles option on, as conversations do. Song lyrics have their own option (`MusicSubtitles`).
+- Saving: the game shows a saving symbol whenever it saves (`RequestSave` in `RunLogic.lua`, calling the engine's `SaveCheckpoint`); the save slot screen tells players to watch for it.
+- The end of a fight: the room cleared, and the reward that appears.
+- Enemies arriving.
 
 ## 2026-10-01
 
