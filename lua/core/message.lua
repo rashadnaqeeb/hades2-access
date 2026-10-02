@@ -4,8 +4,12 @@
 -- moment it is spoken, so the same message follows a language change. Kinds:
 -- - message.t(key, vars): the mod's own string from the "ui" table;
 --   message.localized(table, key, vars) for another table.
--- - message.game(key): the game's own text for a text key, looked up by the
---   game at resolve time. Game text is passed through, never re-translated.
+-- - message.game(key, options): the game's own text for a text id, filled
+--   in at resolve time (see core.gametext). options: description (the
+--   entry's description rather than its name), data (the namespaces its
+--   placeholders read, such as { TooltipData = trait }), literal (an id
+--   that is not a text entry is spoken as written). Game text is passed
+--   through, never re-translated.
 -- - message.raw(text, vars): text that is already in the player's language,
 --   such as a name read from the game.
 -- - message.join(separator, ...): parts joined, skipping nil and empty ones.
@@ -30,8 +34,9 @@ Message.__index = Message
 local game_lookup = nil
 local markup_resolver = nil
 
--- game_lookup(key) returns the game's text for a key, or nil.
--- markup_resolver(kind, name) is passed to core.text.clean.
+-- game_lookup(key, options) returns the game's finished text for a key, or
+-- nil. markup_resolver(kind, name) is passed to core.text.clean for other
+-- text.
 function message.configure(options)
     game_lookup = options.game
     markup_resolver = options.markup
@@ -81,8 +86,8 @@ function message.t(key, vars)
     return message.localized("ui", key, vars)
 end
 
-function message.game(key)
-    return new({ kind = "game", key = key })
+function message.game(key, options)
+    return new({ kind = "game", key = key, options = options })
 end
 
 message.empty = new({ kind = "raw", text = "" })
@@ -121,22 +126,24 @@ function Message:resolve_raw()
         end
         return table.concat(texts, self.separator)
     end
+    if kind == "game" then
+        return game_lookup and game_lookup(self.key, self.options) or ""
+    end
     local template
     if kind == "raw" then
         template = self.text
     elseif kind == "localized" then
         template = locale.get(self.table_name, self.key) or self.key
-    elseif kind == "game" then
-        template = game_lookup and game_lookup(self.key) or ""
     end
     return locale.format(template, self.vars, function(value)
         return value:resolve()
     end)
 end
 
--- The text to speak: resolved, with markup cleaned.
+-- The text to speak: resolved, with markup cleaned (game text arrives
+-- finished).
 function Message:resolve()
-    if self.kind == "join" then
+    if self.kind == "join" or self.kind == "game" then
         return self:resolve_raw()
     end
     return text.clean(self:resolve_raw(), markup_resolver)

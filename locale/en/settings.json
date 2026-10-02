@@ -1,4 +1,9 @@
 {
   "keys": "Keys",
-  "keys.speech.repeat": "Repeat the last thing spoken"
+  "keys.speech.repeat": "Repeat the last thing spoken",
+  "keys.ui.up": "Move up",
+  "keys.ui.down": "Move down",
+  "keys.ui.left": "Move left, or decrease",
+  "keys.ui.right": "Move right, or increase",
+  "keys.ui.activate": "Activate"
 }

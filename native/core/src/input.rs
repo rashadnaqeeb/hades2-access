@@ -32,6 +32,13 @@ const RECENT_LINES: usize = 64;
 /// Events kept for Lua between drains; older ones are dropped.
 const MAX_EVENTS: usize = 256;
 const SDL_BUTTON_COUNT: usize = 21;
+/// SDL game controller axes: two sticks (x and y each) and two triggers.
+const SDL_AXIS_COUNT: usize = 6;
+/// A stick or trigger counts as pushed past this, and as released below
+/// [`AXIS_RELEASE`]; the gap keeps a stick resting near the edge from
+/// flickering.
+const AXIS_PRESS: i16 = 16_000;
+const AXIS_RELEASE: i16 = 10_000;
 
 /// What to hide from the game.
 #[derive(Default, PartialEq, Eq)]
@@ -68,6 +75,8 @@ struct State {
     held_keys: Vec<HeldKey>,
     pressed_buttons: Vec<(i32, Instant)>,
     button_down: [bool; SDL_BUTTON_COUNT],
+    /// Each axis's direction: -1, 0 or 1.
+    axis_zone: [i8; SDL_AXIS_COUNT],
     recent: VecDeque<String>,
     events: VecDeque<String>,
 }
@@ -89,6 +98,7 @@ static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| {
         held_keys: Vec::new(),
         pressed_buttons: Vec::new(),
         button_down: [false; SDL_BUTTON_COUNT],
+        axis_zone: [0; SDL_AXIS_COUNT],
         recent: VecDeque::new(),
         events: VecDeque::new(),
     })
@@ -212,12 +222,34 @@ pub fn filter_button(button: i32, pressed: bool) -> bool {
     pressed && !swallowed
 }
 
-/// Filters a gamepad axis read by the game: a swallowed axis reads as centered.
+/// Filters a gamepad axis read by the game: a swallowed axis reads as
+/// centered. Each time an axis is pushed into or let out of a direction, an
+/// event is queued for Lua: `axis <axis> <-|+> <down|up>`, so a stick
+/// direction can act as a button.
 pub fn filter_axis(axis: i32, value: i16) -> i16 {
-    match STATE.lock() {
-        Ok(state) if state.lua.axes.contains(&axis) || state.dev.axes.contains(&axis) => 0,
-        _ => value,
+    let Ok(mut state) = STATE.lock() else { return value };
+    if let Some(slot) = usize::try_from(axis).ok().filter(|&i| i < SDL_AXIS_COUNT) {
+        let old = state.axis_zone[slot];
+        let new = match old {
+            0 if value >= AXIS_PRESS => 1,
+            0 if value <= -AXIS_PRESS => -1,
+            1 if value < AXIS_RELEASE => if value <= -AXIS_PRESS { -1 } else { 0 },
+            -1 if value > -AXIS_RELEASE => if value >= AXIS_PRESS { 1 } else { 0 },
+            zone => zone,
+        };
+        if new != old {
+            state.axis_zone[slot] = new;
+            let sign = |zone: i8| if zone > 0 { '+' } else { '-' };
+            if old != 0 {
+                push_event(&mut state, format!("axis {axis} {} up", sign(old)));
+            }
+            if new != 0 {
+                push_event(&mut state, format!("axis {axis} {} down", sign(new)));
+            }
+            record(&mut state, format!("axis {axis} zone {new}"));
+        }
     }
+    if state.lua.axes.contains(&axis) || state.dev.axes.contains(&axis) { 0 } else { value }
 }
 
 /// Sets what one layer hides from the game, from a spec of space-separated
@@ -270,8 +302,8 @@ pub fn set_swallowed(layer: Layer, spec: &str) {
 }
 
 /// Input events since the last call, oldest first, one per line:
-/// `key <code> <down|up> <modifiers> <repeat 0|1>[ injected]` or
-/// `button <button> <down|up>`.
+/// `key <code> <down|up> <modifiers> <repeat 0|1>[ injected]`,
+/// `button <button> <down|up>`, or `axis <axis> <-|+> <down|up>`.
 pub fn take_events() -> String {
     let Ok(mut state) = STATE.lock() else { return String::new() };
     let mut text = String::new();

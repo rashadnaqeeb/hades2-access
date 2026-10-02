@@ -1,7 +1,13 @@
-//! Spike S8: reading the engine's C++ menus.
+//! The engine's C++ menus (main menu, pause, settings): focus events for
+//! the Lua mod.
 //!
 //! The loader's virtual table hook reports each focus move on a C++ menu
-//! component, inside the game's `OnSelected`, and the fields are read here.
+//! component, inside the game's `OnSelected`; the component's fields are
+//! read here and queued as an event, and the Lua module drains the queue
+//! each frame ([`take_events`]) and decides what to speak. A settings
+//! control names the config option it edits, whose value Lua reads live
+//! through the game's `GetConfigOptionValue`.
+//!
 //! Field offsets, the same on both platforms (game version 1.143476):
 //! - `GUIComponent` + 0x90: the component's data name (`ToString`'s
 //!   "DataName").
@@ -11,47 +17,33 @@
 //! - `GUIComponentButton` + 0x580: the button's `GUIComponentTextBox`, which
 //!   `SetText` and `HasText` forward to.
 //! - `GUIComponentTextBox` + 0x5a8: its text (`ToString`'s "Text").
-//!
-//! A settings control also names the config option it edits; its value is read
-//! live through the game's `GetConfigOptionValue`, when the control gains
-//! focus and every few frames while it has it, so changes made with left and
-//! right are heard.
-//!
-//! For the spike, reading is decided here and the words "on" and "off" are
-//! not localized; both move to the Lua module in Phase 2.
 
+use std::collections::VecDeque;
 use std::sync::Mutex;
 
 use hades2access_common::log;
-
-use crate::{lua, speech};
 
 const COMPONENT_DATA_NAME: usize = 0x90;
 const COMPONENT_OPTION: usize = 0x4a0;
 const BUTTON_TEXT_BOX: usize = 0x580;
 const TEXT_BOX_TEXT: usize = 0x5a8;
 
+/// Events kept for Lua between drains; older ones are dropped.
+const MAX_EVENTS: usize = 64;
+
 /// What a focused menu component holds.
-#[derive(Debug, Clone)]
-pub struct Focus {
+#[derive(Debug)]
+struct Focus {
     /// The component's data name, such as `PlayGameButton`.
-    pub name: String,
+    name: String,
     /// The text it shows, for buttons.
-    pub text: String,
+    text: String,
     /// The config option it edits, for settings controls.
-    pub option: String,
+    option: String,
+    is_button: bool,
 }
 
-/// Frames between reads of the focused option's value.
-const POLL_FRAMES: u64 = 6;
-
-struct State {
-    focus: Option<Focus>,
-    announced: bool,
-    last_value: Option<String>,
-}
-
-static STATE: Mutex<State> = Mutex::new(State { focus: None, announced: false, last_value: None });
+static EVENTS: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
 
 /// Called by the loader's hook when a menu component gains focus.
 ///
@@ -60,7 +52,41 @@ static STATE: Mutex<State> = Mutex::new(State { focus: None, announced: false, l
 /// (with a text box) if `is_button`.
 pub unsafe fn on_selected(component: *const u8, is_button: bool) {
     // SAFETY: as the caller guarantees.
-    on_focus(unsafe { describe(component, is_button) });
+    let focus = unsafe { describe(component, is_button) };
+    log::log(&format!("menu focus: {:?} text {:?} option {:?}", focus.name, focus.text, focus.option));
+    let event = format!(
+        "focus\t{}\t{}\t{}\t{}",
+        field(&focus.name),
+        field(&focus.text),
+        field(&focus.option),
+        u8::from(focus.is_button)
+    );
+    if let Ok(mut events) = EVENTS.lock() {
+        if events.len() == MAX_EVENTS {
+            events.pop_front();
+        }
+        events.push_back(event);
+    }
+}
+
+/// Menu events since the last call, oldest first, one per line, fields
+/// separated by tabs:
+/// `focus<TAB><data name><TAB><text><TAB><config option><TAB><button 1|0>`.
+/// Any field but the first and last may be empty. Tabs and line breaks in
+/// the fields are replaced with spaces.
+pub fn take_events() -> String {
+    let Ok(mut events) = EVENTS.lock() else { return String::new() };
+    let mut text = String::new();
+    for event in events.drain(..) {
+        text.push_str(&event);
+        text.push('\n');
+    }
+    text
+}
+
+/// A field without the tabs and line breaks that separate events.
+fn field(text: &str) -> String {
+    text.replace(['\t', '\n', '\r'], " ")
 }
 
 unsafe fn describe(component: *const u8, is_button: bool) -> Focus {
@@ -76,6 +102,7 @@ unsafe fn describe(component: *const u8, is_button: bool) -> Focus {
             name: read_string(component.add(COMPONENT_DATA_NAME)),
             text,
             option: read_string(component.add(COMPONENT_OPTION)),
+            is_button,
         }
     }
 }
@@ -96,56 +123,5 @@ unsafe fn read_string(string: *const u8) -> String {
             return String::new();
         }
         String::from_utf8_lossy(std::slice::from_raw_parts(data, len)).into_owned()
-    }
-}
-
-fn on_focus(focus: Focus) {
-    log::log(&format!("menu focus: {:?} text {:?} option {:?}", focus.name, focus.text, focus.option));
-    if let Ok(mut state) = STATE.lock() {
-        state.focus = Some(focus);
-        state.announced = false;
-        state.last_value = None;
-    }
-}
-
-/// Speaks new focus and value changes. Called from the frame tick.
-pub fn on_frame() {
-    let Ok(mut state) = STATE.lock() else { return };
-    let Some(focus) = state.focus.clone() else { return };
-    if state.announced && (focus.option.is_empty() || !crate::tick::frames().is_multiple_of(POLL_FRAMES)) {
-        return;
-    }
-    let value = if focus.option.is_empty() { None } else { option_value(&focus.option) };
-    if !state.announced {
-        let label = [focus.text.as_str(), focus.option.as_str(), focus.name.as_str()]
-            .into_iter()
-            .find(|s| !s.is_empty())
-            .unwrap_or_default();
-        let line = match &value {
-            Some(value) => format!("{label}, {value}"),
-            None => label.to_string(),
-        };
-        speech::speak(&line, true);
-        state.announced = true;
-    } else if value.is_some() && value != state.last_value {
-        speech::speak(value.as_deref().unwrap_or_default(), true);
-    }
-    state.last_value = value;
-}
-
-/// The option's current value, worded for speech.
-fn option_value(option: &str) -> Option<String> {
-    if !option.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
-        return None;
-    }
-    let source = format!("return GetConfigOptionValue({{ Name = \"{option}\" }})");
-    let raw = lua::with_state(|lua| lua.eval(&source)).ok()?;
-    match raw.trim() {
-        "true" => Some("on".into()),
-        "false" => Some("off".into()),
-        number => {
-            let value: f64 = number.parse().ok()?;
-            Some(format!("{}", (value * 100.0).round() / 100.0))
-        }
     }
 }

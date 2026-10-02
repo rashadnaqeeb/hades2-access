@@ -66,6 +66,38 @@ end
 
 keys.codes = { macos = mac, windows = windows }
 
+-- Controller buttons and stick directions, named by position so every
+-- controller reads alike: the game reads controllers through SDL's layout,
+-- where South is A on Xbox and Cross on PlayStation. Each name maps to the
+-- native input: b<button>, or a<axis> and a direction for a stick or
+-- trigger pushed one way. A pad name takes no modifiers.
+keys.pad = {
+    PadSouth = "b0", PadEast = "b1", PadWest = "b2", PadNorth = "b3",
+    PadBack = "b4", PadGuide = "b5", PadStart = "b6",
+    PadLeftStickPress = "b7", PadRightStickPress = "b8",
+    PadLeftShoulder = "b9", PadRightShoulder = "b10",
+    PadUp = "b11", PadDown = "b12", PadLeft = "b13", PadRight = "b14",
+    PadLeftStickLeft = "a0-", PadLeftStickRight = "a0+", PadLeftStickUp = "a1-", PadLeftStickDown = "a1+",
+    PadRightStickLeft = "a2-", PadRightStickRight = "a2+", PadRightStickUp = "a3-", PadRightStickDown = "a3+",
+    PadLeftTrigger = "a4+", PadRightTrigger = "a5+",
+}
+local pad_names = {}
+for name, input in pairs(keys.pad) do
+    pad_names[input] = name
+end
+
+-- The pad name for a native input ("b11", "a1-"), or nil.
+function keys.pad_name(input)
+    return pad_names[input]
+end
+
+-- What the native swallow spec hides for a pad name: the button, or the
+-- whole axis.
+function keys.pad_swallow(name)
+    local input = keys.pad[name]
+    return input and (input:gsub("[+-]$", ""))
+end
+
 -- Keys that are modifiers themselves; a chord never ends in one.
 local modifier_keys = {
     Shift = true, Ctrl = true, Alt = true, Cmd = true, CapsLock = true,
@@ -110,6 +142,11 @@ function keys.parse(chord)
         end
         if key then
             return nil, "the key must come last in " .. chord
+        elseif keys.pad[part] then
+            if mods ~= 0 then
+                return nil, "a controller button takes no modifiers: " .. chord
+            end
+            key = part
         elseif bit then
             mods = mods + (mods % (bit * 2) >= bit and 0 or bit)
         elseif mac[part] or windows[part] then

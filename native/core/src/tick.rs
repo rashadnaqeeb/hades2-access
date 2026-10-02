@@ -5,8 +5,8 @@
 //! `-[MetalKitApplication update]`; on Windows, the end of the game's message
 //! pump in `PeekMessageA`). It is the only place native code calls into Lua,
 //! and it runs in a fixed order: watch the Lua environment, keep the native
-//! bridge and the Lua host installed, tick the Lua host, then the C++ menu
-//! reader and dev server jobs.
+//! bridge and the Lua host installed, tick the Lua host, then run the dev
+//! server jobs.
 //!
 //! During loading the engine calls its update in a tight loop, tens of
 //! thousands of times a second, so everything here must stay cheap.
@@ -42,7 +42,6 @@ pub fn frame() {
     crate::lua::on_frame();
     crate::bridge::on_frame();
     crate::luahost::on_frame();
-    crate::menus::on_frame();
     #[cfg(feature = "devserver")]
     crate::routes::pump();
 }

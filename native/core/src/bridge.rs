@@ -17,7 +17,7 @@ use std::time::Duration;
 
 use hades2access_common::log;
 
-use crate::{audio, files, input, lua, speech};
+use crate::{audio, files, gametext, input, lua, menus, speech};
 
 pub const TABLE: &CStr = c"Hades2AccessNative";
 
@@ -47,6 +47,9 @@ const FUNCTIONS: &[(&CStr, lua::CFunction)] = &[
     (c"press_button", press_button),
     (c"play_chime", play_chime),
     (c"listener", listener),
+    (c"game_text", game_text),
+    (c"game_text_status", game_text_status),
+    (c"menu_events", menu_events),
 ];
 
 /// Whether the table is in place in the current environment, as far as the
@@ -297,5 +300,58 @@ unsafe extern "C" fn listener(state: *mut c_void) -> c_int {
             3
         }
         None => 0,
+    })
+}
+
+/// `game_text(lang, id)`: a game text entry's display name and description
+/// (each a string, or nil if the entry has none) in a language, as named by
+/// the game's `GetLanguage({})`, read from the game's text files: English
+/// fills in whatever the language lacks, and `InheritFrom` is resolved, so a
+/// boon's empty base strings count as present. Nothing (nil) when neither
+/// the language nor English has the id. `nil, nil, "loading"` while the
+/// language or English is still loading; the first call for a language
+/// starts it loading. A language the game has no folder for is English.
+/// Text is as written in the files, markup and all.
+unsafe extern "C" fn game_text(state: *mut c_void) -> c_int {
+    with_args(state, |args| {
+        let (Some(lang), Some(id)) = (args.string(1), args.string(2)) else {
+            return fail(args, "game_text needs a language and an id");
+        };
+        let push = |text: Option<String>| match text {
+            Some(text) => args.push_string(&text),
+            None => args.push_nil(),
+        };
+        match gametext::lookup(&lang, &id) {
+            gametext::Lookup::Found { display_name, description } => {
+                push(display_name);
+                push(description);
+                2
+            }
+            gametext::Lookup::Unknown => 0,
+            gametext::Lookup::Loading => {
+                args.push_nil();
+                args.push_nil();
+                args.push_string("loading");
+                3
+            }
+        }
+    })
+}
+
+/// `game_text_status()`: one line per language asked for, with its entry
+/// count and load time, or that it is loading, missing or failed.
+unsafe extern "C" fn game_text_status(state: *mut c_void) -> c_int {
+    with_args(state, |args| {
+        args.push_string(&gametext::status());
+        1
+    })
+}
+
+/// `menu_events()`: the C++ menu focus events since the last call, one per
+/// line (see `menus::take_events`).
+unsafe extern "C" fn menu_events(state: *mut c_void) -> c_int {
+    with_args(state, |args| {
+        args.push_string(&menus::take_events());
+        1
     })
 }

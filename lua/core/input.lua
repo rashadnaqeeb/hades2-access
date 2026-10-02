@@ -7,10 +7,13 @@
 -- mean different things in different places. Chords match exactly: Ctrl+R
 -- does not fire an action bound to R.
 --
+-- Controller buttons and stick directions are chords too, by their pad
+-- names (core.keys.pad), with no modifiers.
+--
 -- Every live chord is also kept from the game (the swallow spec the native
 -- layer applies), so a key does one thing, never the mod's and the game's
 -- both. Held keys repeat as the system repeats them, only for actions marked
--- repeats.
+-- repeats; the controller does not repeat, so mod.input does.
 
 local keys = require("core.keys")
 
@@ -84,8 +87,26 @@ function Registry:live(categories)
     return live
 end
 
--- The action a key event performs, if any. `name_of(code)` names a key code.
+-- The pad name of a controller event, or nil.
+function input.pad_name(event)
+    if event.kind == "button" then
+        return keys.pad_name("b" .. tostring(event.button))
+    elseif event.kind == "axis" then
+        return keys.pad_name("a" .. tostring(event.axis) .. event.sign)
+    end
+    return nil
+end
+
+-- The action a key or controller event performs, if any. `name_of(code)`
+-- names a key code.
 function Registry:match(event, live, name_of)
+    if event.kind == "button" or event.kind == "axis" then
+        local name = input.pad_name(event)
+        if event.action ~= "down" or not name then
+            return nil
+        end
+        return live[chord_id(name, 0)]
+    end
     if event.kind ~= "key" or event.action ~= "down" or event.injected then
         return nil
     end
@@ -101,14 +122,22 @@ function Registry:match(event, live, name_of)
 end
 
 -- What the game must not see for these live chords, as the native swallow
--- spec: "k<code>:<mods>" items, sorted. `code_of(name)` gives a key's code.
+-- spec: "k<code>:<mods>", "b<button>" and "a<axis>" items, sorted. `code_of(name)` gives a key's code.
 function Registry:swallow_spec(live, code_of)
     local items = {}
+    local seen = {}
     for id in pairs(live) do
         local name, mods = id:match("^(.+):(%d+)$")
-        local code = code_of(name)
-        if code then
-            items[#items + 1] = "k" .. code .. ":" .. mods
+        local item
+        if keys.pad[name] then
+            item = keys.pad_swallow(name)
+        else
+            local code = code_of(name)
+            item = code and ("k" .. code .. ":" .. mods)
+        end
+        if item and not seen[item] then
+            seen[item] = true
+            items[#items + 1] = item
         end
     end
     table.sort(items)
@@ -134,6 +163,8 @@ function input.parse_events(source)
             }
         elseif fields[1] == "button" then
             events[#events + 1] = { kind = "button", button = tonumber(fields[2]), action = fields[3] }
+        elseif fields[1] == "axis" then
+            events[#events + 1] = { kind = "axis", axis = tonumber(fields[2]), sign = fields[3], action = fields[4] }
         end
     end
     return events

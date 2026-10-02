@@ -11,7 +11,8 @@
 //! - `POST /reload`: the Lua half of a reload (the loader does the native
 //!   half first): the host if its file changed, then the module if its files
 //!   changed. The body `force` reloads the module even if unchanged.
-//! - `GET /module`: the Lua host and module state.
+//! - `GET /module`: the Lua host and module state, then the game text
+//!   languages loaded (see `gametext::status`).
 //! - `GET /speech?since=N`: what the mod spoke (see `speech::history`).
 //! - `GET /input`: recent key and gamepad events as the game would see them.
 //! - `POST /input`: the body is an action id, such as `speech.stop`; the mod
@@ -32,7 +33,7 @@ use std::time::{Duration, Instant};
 
 use hades2access_common::{log, paths};
 
-use crate::{input, lua, luahost, speech};
+use crate::{gametext, input, lua, luahost, speech};
 
 /// How long a queued job waits for the Lua gate before giving up.
 const JOB_TIMEOUT: Duration = Duration::from_secs(10);
@@ -118,7 +119,9 @@ pub fn route(method: &str, path: &str, body: &str) -> (u16, String) {
         }
         ("GET", "/module") => (
             200,
-            on_main(|lua| lua.eval("return Hades2AccessHost and Hades2AccessHost.describe() or 'no Lua host'") + "\n"),
+            on_main(|lua| lua.eval("return Hades2AccessHost and Hades2AccessHost.describe() or 'no Lua host'") + "\n")
+                + "game text:\n"
+                + &gametext::status(),
         ),
         ("GET", "/speech") => {
             let since = query

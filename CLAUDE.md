@@ -27,6 +27,9 @@ History, spike results, the framework plan and the reasons behind decisions are 
 - An extra `OnMouseOver{ function(triggerArgs) ... end }` fires once per focus move; `triggerArgs.TriggeredByTable` is the component table.
 - Item identity is screen-specific. Boon choice (`UpgradeChoice`): buttons have `Data` (trait; `Data.Name`, `Data.Rarity`), `Index`, `Type`, `UpgradeName`. Inventory (`InventoryScreen`): `ResourceData.Name`, count in `GameState.Resources[name]`; the button's `Name` is only a template.
 - Dialogue (`ActiveScreens.Dialog`) fires no mouse-over events.
+- Lua never holds the text a screen shows: it calls `CreateTextBox({ Id = component, Text = textId, UseDescription, LuaKey, LuaValue })` and later `ModifyTextBox` on the component's id, and the engine fills placeholders from `LuaValue`. Values can be rolled at creation (a boon's bonus level), so the mod records these calls (`mod/textboxes.lua`) instead of recomputing. Boxes with `Color.Transparent` are silent tooltips. A stat line is two boxes with the same text id, the second with `UseDescription`.
+- `GetDisplayName` gives only an entry's display name; descriptions come from the native `game_text`, read from `Content/Game/Text`. Other languages lack the 782 `OverwriteLocalization` entries, shown in English.
+- `SessionMapState.IsPaused` is true while the pause menu (and the settings opened from it) covers the Lua screens.
 
 ### C++ menus
 
@@ -49,7 +52,8 @@ History, spike results, the framework plan and the reasons behind decisions are 
 
 - `native/`: Rust. `loader` (shared) with `macos` and `windows` is the permanent loader: every hook, symbol lookup, the dev socket, and loading the core. `core` is a separate library holding every capability, loaded from a fresh copy (in the install directory's `loaded/` folder) and replaced by `/reload`. They meet only through `common/src/abi.rs`; change `ABI_VERSION` with any change there. Only loader changes need a relaunch.
 - `lua/host/host.lua`: the Lua host, permanent in each Lua environment: keeps wraps of game functions (each installed once, forwarding to the current module's handlers, reinstalled when the game re-runs its scripts) and loads, reloads and disposes the module.
-- `lua/core/`: pure Lua with no game or native references (json, text cleaner, locale, Message, settings, keys, input actions), unit-tested. `lua/mod/`: the module, entered at `mod/main.lua` (`load`, `tick`, `dispose`). Module files load with `require("core.text")`, each in its own environment over `_G`.
+- `lua/core/`: pure Lua with no game or native references (json, text cleaner, game text filling, locale, Message, settings, keys, input actions, and `graph/`: the navigation graph, cursor, announcer and control types), unit-tested. `lua/mod/`: the module, entered at `mod/main.lua` (`load`, `tick`, `dispose`). Module files load with `require("core.text")`, each in its own environment over `_G`.
+- `lua/mod/ui/`: `screens.lua` picks the screen with the cursor and owns the navigator; `screens/` holds one adapter per game screen, with `fallback.lua` for the rest; `info.lua` turns any game thing (boon, keepsake, card) into an item whose control speaks all of it; `menus.lua` follows the C++ menus.
 - `locale/<lang>/<table>.json`: the mod's strings. `tests/`: Lua unit tests.
 
 ## Paths
@@ -93,7 +97,7 @@ History, spike results, the framework plan and the reasons behind decisions are 
 ## The dev loop
 
 - The user launches the game from Steam. Claude does not launch or quit it.
-- `scripts/dev.sh health | log | eval 'lua' | eval - | reload [force] | module | speech [N] | input | action ID | setting [PATH [JSON]] | swallow SPEC | press-key | press-button` (each described in the script). The server is loopback port 8790, in builds with the `devserver` feature and only when `devserver.enable` exists. Eval waits for the Lua gate.
+- `scripts/dev.sh health | log | eval 'lua' | eval - | reload [force] | module | speech [N] | input | action ID | setting [PATH [JSON]] | gui | swallow SPEC | press-key | press-button` (each described in the script). The server is loopback port 8790, in builds with the `devserver` feature and only when `devserver.enable` exists. Eval waits for the Lua gate.
 - `reload` replaces whatever changed: the native core, the Lua host, the module (with its string tables). It refuses unchanged files; `reload force` reloads the module anyway. A changed loader is reported and needs a relaunch.
 - Set up test situations with the game's own functions (open screens, spawn loot, start runs; see `scripts/spikes/`), then tell the user what is on screen and which keys to press.
 - Injected keys act only while the game window is active.

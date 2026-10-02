@@ -7,6 +7,9 @@
 //!   data directory, beside the game's saves and the mod's log, with the
 //!   `hades2access-` prefix added. Writes go to a temporary file renamed over
 //!   the old one, so a crash mid-write leaves the old file whole.
+//!
+//! The game's own content folder ([`game_content_dir`]) is read by the core
+//! itself (see `gametext`), never handed to Lua.
 
 use std::path::{Path, PathBuf};
 
@@ -77,6 +80,20 @@ pub fn installed_hash(relative: &str) -> Result<String, String> {
         }
     }
     Ok(format!("{:016x}", hash.finish()))
+}
+
+/// The game's `Content` folder, found from the running executable: on
+/// macOS the binary is `<bundle>/Contents/MacOS/<exe>` and the content is in
+/// `<bundle>/Contents/Resources/Content`; on Windows the executable is
+/// `<game>\Ship\Hades2.exe` and the content is in `<game>\Content`.
+pub fn game_content_dir() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let parent = exe.parent()?.parent()?;
+    #[cfg(target_os = "macos")]
+    let dir = parent.join("Resources").join("Content");
+    #[cfg(not(target_os = "macos"))]
+    let dir = parent.join("Content");
+    dir.is_dir().then_some(dir)
 }
 
 fn data_path(name: &str) -> Option<PathBuf> {

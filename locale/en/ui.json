@@ -1,3 +1,19 @@
 {
-  "speech.nothing_to_repeat": "Nothing to repeat"
+  "speech.nothing_to_repeat": "Nothing to repeat",
+  "role.button": "button",
+  "role.toggle": "toggle",
+  "role.slider": "slider",
+  "role.choice": "choice",
+  "role.tab": "tab",
+  "ui.position": "{index} of {count}",
+  "ui.expanded": "expanded",
+  "ui.collapsed": "collapsed",
+  "ui.empty_group": "Empty",
+  "ui.no_activate": "No action",
+  "state.locked": "locked",
+  "value.on": "on",
+  "value.off": "off",
+  "item.keyword": "{name}: {definition}",
+  "state.owned": "owned",
+  "item.with": "with {names}"
 }

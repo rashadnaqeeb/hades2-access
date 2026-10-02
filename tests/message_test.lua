@@ -1,5 +1,6 @@
 local message = require("core.message")
 local locale = require("core.locale")
+local text = require("core.text")
 
 local function setup()
     locale.clear()
@@ -8,7 +9,7 @@ local function setup()
     message.configure({
         game = function(key)
             local texts = { Boon = "{#BoldFormat}Zeus{#Prev} Boon", Empty = "" }
-            return texts[key]
+            return texts[key] and text.clean(texts[key])
         end,
     })
 end
@@ -33,7 +34,7 @@ test("variables can be messages", function()
     eq(m:resolve(), "Zeus Boon, 1 of 2")
 end)
 
-test("game text is cleaned", function()
+test("game text comes from the hook", function()
     setup()
     eq(message.game("Boon"):resolve(), "Zeus Boon")
     eq(message.game("Missing"):resolve(), "")

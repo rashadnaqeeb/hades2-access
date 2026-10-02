@@ -21,6 +21,11 @@ local categories = nil
 local live_key = nil
 local live = nil
 local spec = ""
+-- Controller inputs held down for an action that repeats: pad name ->
+-- { action, next = clock time of the next repeat }.
+local held = {}
+local REPEAT_DELAY = 0.4
+local REPEAT_INTERVAL = 0.1
 
 -- Returns the live categories, most specific first. The screen manager
 -- replaces this.
@@ -35,6 +40,7 @@ function input.load()
         return { "global" }
     end
     live_key = nil
+    held = {}
 end
 
 -- Adds an action (see core.input) with a setting for its chords.
@@ -68,14 +74,28 @@ function input.tick()
         spec = registry:swallow_spec(live, keymap.code)
     end
     native.set_swallowed(spec)
+    local now = native.clock()
     local events = native.input_events()
-    if events == "" then
-        return
+    if events ~= "" then
+        for _, event in ipairs(core_input.parse_events(events)) do
+            local action = registry:match(event, live, keymap.name)
+            if action then
+                perform(action)
+            end
+            local pad = core_input.pad_name(event)
+            if pad and event.action == "down" and action and action.repeats then
+                held[pad] = { action = action, next = now + REPEAT_DELAY }
+            elseif pad and event.action == "up" then
+                held[pad] = nil
+            end
+        end
     end
-    for _, event in ipairs(core_input.parse_events(events)) do
-        local action = registry:match(event, live, keymap.name)
-        if action then
-            perform(action)
+    for pad, hold in pairs(held) do
+        if live[pad .. ":0"] ~= hold.action then
+            held[pad] = nil
+        elseif now >= hold.next then
+            hold.next = now + REPEAT_INTERVAL
+            perform(hold.action)
         end
     end
 end

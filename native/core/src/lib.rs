@@ -1,11 +1,11 @@
 //! Hades 2 Access native core.
 //!
 //! Native code provides capabilities (logging, speech, input, files, audio,
-//! the dev server routes) and holds no game behavior; behavior lives in the
-//! Lua mod. The loader (`native/loader`) loads this library from a fresh
-//! copy, starts it with [`hades2access_core_start`], and calls it through the
-//! table it returns; on `/reload` it shuts this copy down and starts a new
-//! one. So everything here must start from nothing and stop cleanly: a
+//! the game's text, C++ menu events, the dev server routes) and holds no
+//! game behavior; behavior lives in the Lua mod. The loader
+//! (`native/loader`) loads this library from a fresh copy, starts it with
+//! [`hades2access_core_start`], and calls it through the table it returns;
+//! on `/reload` it shuts this copy down and starts a new one. So everything here must start from nothing and stop cleanly: a
 //! thread or hook a shutdown misses keeps running beside the next core.
 //!
 //! The `devserver` feature compiles in the development routes; player
@@ -20,12 +20,14 @@ use hades2access_common::log;
 pub mod audio;
 pub mod bridge;
 pub mod files;
+pub mod gametext;
 pub mod input;
 pub mod lua;
 pub mod luahost;
 pub mod menus;
 #[cfg(feature = "devserver")]
 pub mod routes;
+pub mod sjson;
 pub mod speech;
 pub mod symbols;
 pub mod tick;
@@ -71,6 +73,7 @@ pub unsafe extern "C" fn hades2access_core_start(host: *const HostApi) -> *const
     speech::start();
     symbols::resolve_lua();
     symbols::resolve_audio();
+    gametext::start();
     log::log("core started");
     &API
 }
@@ -84,6 +87,7 @@ unsafe extern "C" fn shutdown() {
     #[cfg(feature = "devserver")]
     routes::shutdown();
     speech::shutdown();
+    gametext::shutdown();
     log::log("core shut down");
 }
 

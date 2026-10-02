@@ -1,7 +1,8 @@
 -- Cleaning game text for speech.
 --
 -- Game text carries display markup: formats ({#BoldFormat}, {#Prev}),
--- variables ({$Keywords.Spell}, {$TooltipData.StatDisplay1}), icons
+-- variables ({$Keywords.Spell}, {$TooltipData.StatDisplay1}, and
+-- [label]{$Keywords.X}, which shows the label instead), icons
 -- ({!Icons.Health}), includes ({^...}), control glyphs ({I}, {SI}, {A2}),
 -- inline images (@GUI\Icons\GhostPack), layout codes (\Column 400), escaped
 -- brackets, and line breaks written as real newlines or as a backslash and n.
@@ -25,6 +26,9 @@ local NBSP = "\194\160"
 local SIGILS = { ["$"] = "var", ["!"] = "icon", ["^"] = "include" }
 
 local function replace_braces(source, resolve)
+    -- A bracketed label before a keyword is the word to show for it, as in
+    -- "[Elenden Trödler]{$Keywords.Broker}".
+    source = source:gsub("%[([^%[%]\\]+)%]{%$Keywords%.[^{}]*}", "%1")
     return (source:gsub("{([#$!^]?)([^{}]*)}", function(sigil, body)
         if sigil == "#" then
             return ""
@@ -40,6 +44,12 @@ local function replace_braces(source, resolve)
         end
         local words = resolve and resolve(kind, body)
         if type(words) == "string" then
+            -- A value stands in the sentence as written ("50%", "Omega-
+            -- Blitz"); an icon or glyph replaces a picture, so it gets
+            -- spaces of its own.
+            if kind == "var" then
+                return words
+            end
             return " " .. words .. " "
         end
         return ""

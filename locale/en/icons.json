@@ -1,0 +1,21 @@
+{
+  "RightArrow": "to",
+  "Health": "health",
+  "HealthUp": "max health",
+  "HealthRestore": "healing",
+  "Mana": "magick",
+  "ManaUp": "max magick",
+  "Currency": "gold",
+  "ArmorTotal": "armor",
+  "Pom": "game:PomPlural",
+  "Air": "game:Air",
+  "CurseAir": "game:Air",
+  "Earth": "game:Earth",
+  "CurseEarth": "game:Earth",
+  "Fire": "game:Fire",
+  "CurseFire": "game:Fire",
+  "Water": "game:Water",
+  "CurseWater": "game:Water",
+  "Aether": "game:Aether",
+  "CurseAether": "game:Aether"
+}
