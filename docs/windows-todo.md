@@ -53,5 +53,5 @@ A save slot button and its delete button are numbered by their place in the save
 
 The core reads the focused menu screen's text boxes and, when a dialog closes, the screen beneath's selected component (`native/core/src/menus.rs`: `screen_texts`, `refocus`). The offsets (`GameScreen` + 0x48, the manager's screens at + 0x48, `MenuScreen` + 0xc8 and + 0x1b0) were confirmed in the Windows build's disassembly (2026-10-02).
 
-- Real machine: open the pause menu and check "Paused" comes before the first button; press Quit and check the dialog's title and message are read; press Escape and check "Paused, Quit" is read at once; press Undo Night early in a night and check its message is read.
+- Real machine: at the main menu check no hidden text is read (the "Old Graphics Drivers" warning, unless the game shows it); open the pause menu and check "Paused" comes before the first button; press Quit and check the dialog's title and message are read; press Escape and check "Paused, Quit" is read at once; press Undo Night early in a night and check its message is read.
 

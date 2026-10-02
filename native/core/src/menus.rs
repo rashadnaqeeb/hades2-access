@@ -70,6 +70,13 @@ const MANAGER_SCREENS: usize = 0x48;
 const SCREEN_COMPONENTS: usize = 0xc8;
 /// `MenuScreen` + 0x1b0: its selected component (`SelectComponent`).
 const SCREEN_SELECTED: usize = 0x1b0;
+/// `GUIComponent` fields `IsPhysicallyVisibleIgnoreGraphic` checks: a
+/// hidden flag, three factors that must be above zero (its scale and
+/// alpha), and its parent component, checked the same way.
+const COMPONENT_HIDDEN: usize = 0xc;
+const COMPONENT_FACTORS: [usize; 3] = [0x2c, 0x38, 0x44];
+const COMPONENT_PARENT: usize = 0x398;
+const MAX_PARENTS: usize = 16;
 /// Screens remembered for [`refocus`].
 const MAX_SEEN_SCREENS: usize = 8;
 const MAX_SCREENS: usize = 64;
@@ -446,7 +453,7 @@ unsafe fn describe(component: *const u8, is_button: bool) -> Focus {
     }
 }
 
-/// The text boxes of the screen the last focused button belongs to, in the
+/// The shown text boxes of the screen the last focused button belongs to, in the
 /// screen's order, one per line: its data name (as the screen's layout
 /// names it, such as `TitleText`), the text id, the text, separated by
 /// tabs. None when that screen has closed.
@@ -469,7 +476,7 @@ pub fn screen_texts() -> Option<String> {
                 continue;
             }
             let component = component as *const u8;
-            if component.cast::<usize>().read() != expected {
+            if component.cast::<usize>().read() != expected || !is_visible(component) {
                 continue;
             }
             text.push_str(&field(&read_string(component.add(COMPONENT_DATA_NAME))));
@@ -497,6 +504,35 @@ unsafe fn pointers(vector: *const u8, max: usize) -> Vec<usize> {
         }
         (begin..end).step_by(8).map(|at| (at as *const usize).read()).collect()
     }
+}
+
+/// Whether a component is shown, as the engine's
+/// `GUIComponent::IsPhysicallyVisibleIgnoreGraphic` decides: neither it nor
+/// any parent hidden or scaled or faded to nothing.
+///
+/// # Safety
+/// `component` must be a live component.
+unsafe fn is_visible(component: *const u8) -> bool {
+    let mut current = component;
+    for _ in 0..MAX_PARENTS {
+        // SAFETY: a live component and its live parents, at their fields.
+        unsafe {
+            if current.add(COMPONENT_HIDDEN).read() & 1 != 0 {
+                return false;
+            }
+            if COMPONENT_FACTORS.iter().any(|&offset| current.add(offset).cast::<f32>().read() <= 0.0) {
+                return false;
+            }
+            current = current.add(COMPONENT_PARENT).cast::<*const u8>().read();
+        }
+        if current.is_null() {
+            return true;
+        }
+        if !(current as usize).is_multiple_of(align_of::<usize>()) {
+            return false;
+        }
+    }
+    true
 }
 
 /// Whether the screen manager lists `screen` as open.
