@@ -9,6 +9,6 @@ description = "Hades 2 Access shared native core: capabilities the Lua mod calls
 name = "hades2access_core"
 
 [features]
-# The development server (docs/architecture.md, "Dev server"). Development
+# The development server (CLAUDE.md, "The dev loop"). Development
 # deploys enable it; player builds must not.
 devserver = []

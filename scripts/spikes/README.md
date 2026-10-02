@@ -1,6 +1,6 @@
 # Spike test setups
 
-Lua snippets that set up and check the proofs of concept in `docs/spikes.md`, sent to the running game with `scripts/dev.sh eval - < scripts/spikes/<file>.lua`. They are test tooling, not mod code: each one is a starting point for repeating a spike on another platform or build. Object ids (doors, the Crossroads exit) are for game version 1.143476; look them up again if a snippet fails.
+Lua snippets that set up and check the proofs of concept recorded in `docs/devlog.md`, sent to the running game with `scripts/dev.sh eval - < scripts/spikes/<file>.lua`. They are test tooling, not mod code: each one is a starting point for repeating a spike on another platform or build. Object ids (doors, the Crossroads exit) are for game version 1.143476; look them up again if a snippet fails.
 
 - `focus-listener.lua` (S6): speaks each focus move on Lua screens.
 - `start-run.lua` (S6, S9): from the Crossroads, starts an Underworld run as the exit door does.

@@ -1,0 +1,145 @@
+# Devlog
+
+Dated history, newest last. Durable facts, rules and traps are in `CLAUDE.md`; this file keeps how we got there, including every spike's question, pass test and result. Append; do not rewrite old entries except to mark them superseded.
+
+## 2026-10-01
+
+- Project laid out. Decisions: no Hell2Modding, our own native host on both platforms (reasons in `CLAUDE.md`); working name Hades 2 Access; Mac first, with no Windows work until every Mac spike passed.
+- Spikes were run as proofs of concept, each answering one question with a pass test anyone can check. Native code from a passing spike is the first version of the real thing, in its final place under `native/`. Exploratory Lua went through the dev server; the setups are kept in `scripts/spikes/`.
+
+### S1, getting in: passed
+
+- Question: does our Rust dylib load inside the game started from Steam? Pass: a line in our log from inside the game process.
+- `NAME=value %command%` in Steam's launch options failed with "OS Error 260": Steam runs the first word as the program. The launch option became our launcher app plus `%command%`; `Contents/MacOS/launch` adds the dylib to `DYLD_INSERT_LIBRARIES` and execs the game. The constructor runs on the main thread before the game starts, and the game reaches the title normally.
+- dyld aborted the launch while the dylib was under `~/Documents` ("file system sandbox blocked open()"); `scripts/macos/deploy.sh` now installs to `~/Library/Application Support/Hades2Access/`.
+- Steam passes `/steampowered /VerboseScriptLogging=false /DebugKeysEnabled=false /UnsafeDebugKeysEnabled=false /LiveCreateTextures=false /CheckNonExistingTextures=false /DirectLoadShell=true /UseDevSaves=false`; the launcher could override these, such as verbose script logging during development.
+
+### S2, a heartbeat: passed
+
+- Question: can we run code on the main thread every frame without patching game code? Pass: a frame counter in the log, on the main thread.
+- Interposing `SDL_PollEvent` failed: it ran once, at 1.8 seconds. A `sample` of the running game showed the AppKit loop inside `-[AppDelegate applicationDidFinishLaunching:]` calling `-[MetalKitApplication update]` (then `sgg::IrisApp::Update`) each frame; SDL serves only gamepads.
+- Replacing `-[MetalKitApplication update]` through the Objective-C runtime from the constructor works and changes no code pages. During loading it runs about 42,000 times a second for several seconds; at the title, 120 a second (the display's rate).
+- Other methods noted for later: `-[MetalKitApplication onFocusChanged:]`, and `ForgeMTLView` and `ForgeNSWindow` event and window methods.
+
+### S3, reaching Lua: passed
+
+- Question: can we find the live `lua_State`, run Lua in it, and notice each rebuild? Pass: a logged Lua result after each rebuild from the title through loading a save.
+- Probes at the title and after two save loads returned `Lua 5.2, game scripts loaded: true`, with `save loaded: true` after each load.
+- The four-step save load was mapped (see `CLAUDE.md`). At the start of a load the main thread's frame rate dropped to 3 to 41 a second while it blocked, then jumped to 60,000 to 100,000 a second during the loading loop. That gave the gate's three conditions.
+
+### S4, the dev server: passed
+
+- Question: can Claude send Lua into the running game and read the result, with the window in the background? Pass: Lua evaluated from the terminal while the user is in the game.
+- Unfocused, the game spun `update` at about 260,000 calls a second doing nothing, which the gate cannot tell from loading. The launcher now adds `/RequireFocusToUpdate=false` when the dev server marker exists; the game then ran at about 180 frames a second in the background and eval worked.
+- First facts read live: `CurrentHubRoom.Name` `Hub_PreRun`, `CurrentRun.CurrentRoom` still `F_Boss02`, hero id 40000, `GetLocation` returns a table, `GetLanguage({})` returns `en`, `GetMapName` does not exist.
+
+### S5, speech: passed
+
+- Question: can Lua inside the game speak through VoiceOver? Pass: the user hears a line spoken on command.
+- `Hades2AccessNative.speak("...", true)` spoke through the user's screen reader. Prism 0.18.2 (universal) was ready 15 ms after the dylib loaded. The bridge table went into the first Lua environment 2 seconds after launch, and back 0.7 seconds after a save load rebuilt Lua. Readers with their own Prism plugin are supported through the `prism-plugins` folder.
+
+### S6, reading focus on Lua screens: passed
+
+- Question: does wrapping the central `OnMouseOver` handler report every focus move? Pass: moving through the boon choice and a shop speaks each item.
+- Passed on the boon choice and the inventory (no shop was reachable in the first room). An extra `OnMouseOver` handler fired exactly once per move: down and back through three boons twice, eight moves around the inventory grid, and the automatic focus on opening. The user heard all three boon names.
+- The generic reading spoke the inventory's template name `ButtonInventoryItem`: each screen needs an adapter saying where its items keep their identity.
+- Test setups that worked: `thread(UseEscapeDoor, MapState.ActiveObstacles[420947], { StartingBiome = "F", DashTarget = 588632, AltarId = 589766 })` starts an Underworld run from the Crossroads; `CreateLoot({ Name = "ZeusUpgrade", SpawnPoint = CurrentRun.Hero.ObjectId, OffsetX = 60, DoesNotBlockExit = true })` drops a boon; `thread(OpenInventoryScreen, {})` opens the inventory.
+- Starting a run re-ran every script without resetting the environment: `Hades2AccessNative` survived. So a generation bump does not always mean a fresh environment.
+- Decision: testing uses the user's own save in slot 1; a copy in another slot did not work out. Backed up once.
+
+## 2026-10-02
+
+### S7, owning input: passed
+
+- Question: can we see keyboard and gamepad input before the game, swallow only menu input, and synthesize game input? Pass: the game's menu stops moving for swallowed keys, and reacts to a synthesized confirm.
+- Tested at the main menu by ear, with the menu's move sound as the signal. The menus move with W, A, S and D, so those were used. A synthesized Return activated the highlighted option; holding S for four seconds scrolled for four seconds.
+- Keyboard through the `nextEventMatchingMask` replacement; dropping a dequeued event (asking the original again) hides it completely. Synthesized `NSEvent`s from `keyEventWithType:...keyCode:` are acted on like real keys, held 100 ms and repeated (first repeat at 500 ms, then every 60 ms) because a down and up in one frame may be missed.
+- Gamepad through dyld interposing `SDL_GameControllerGetButton` and `GetAxis`: swallowed buttons read as released and axes as centered; injected buttons read as held. Swallowing buttons 11 and 12 and axes 0 and 1 silenced the menu; an injected d-pad down held three seconds scrolled it.
+- The game's music drowned the menu sounds; `MusicVolume = 0.0` written to the settings file with the game closed silences it.
+
+### S8, the C++ menus: passed
+
+- Question: can we hook main-menu and pause-menu buttons and read their text? Pass: focus moves at the main menu logged with each label.
+- Virtual-table patching of `OnSelected` (entry 22) was enough, at the main menu and in Options, by ear, so inline code patching was not tested. Offsets came from each component's `ToString`; the settings control's option offset from `MiscSettingsScreen::UpdateButtonStates`. Values come from `GetConfigOptionValue`, re-read every few frames while focused to speak changes made with left and right.
+- Gaps left for the UI phase: slider percentages, markup in button text, labels for sliders and number boxes (they name only the option, like `MusicVolume`), named choices in number boxes, key-binding rows, one focus move that named no component, and the save slot string, read as spoken garbage: `region: \n {#NameHighlightFormat}The CROSSROADS \break 30 ... kudos: \n {#NameHighlightFormat}55,567@Items/Resources/Alchemy/CosmeticsPointsPrestige_Text ...`.
+
+### S9, teleport: passed
+
+- Question: can we teleport the player beside a door or reward safely, with the game's guards still applying? Pass: several teleports in ordinary rooms and the hub land safely.
+- Every teleport to a usable target landed beside it with that target active for interact. Crossroads: the Pitch-Black Stone, Skelly, Dora, the weapon shop, the mana fountain, the shrine, the gift rack, the incantation cauldron, the Zagreus statue, the run exit. In a run: a hex, a mana fountain, a resource reward, three exit doors. The player pressed interact each time and the game acted as usual: the run exit started a run, the hex opened its choice, a locked exit stayed locked until the reward was taken. The first candidate spot worked for every target.
+- Landing procedure (`scripts/spikes/teleport.lua`): candidate spots at 80, 110 and 140 units from the target toward the player, then rings of 16 at 60 to 150 units, each tested by spawning an `InvisibleTarget` at the point (`LocationX`, `LocationY`), asking `IsLocationBlocked`, and destroying it. After moving, wait 0.05 seconds and check the active use target; if it is not the target, try the next spot, and if none works return the hero. A free spot can sit closer to a neighbor, which then becomes the use target (a chair beside the Ephyra bugs).
+- Not tested, because the dev server is not a key press: deferring the teleport off the key's frame, and hazard floors (the first rooms have none). Also to apply in the real teleport (VoiceUnder's lessons): never treat a failed position read as (0, 0), never query engine objects during a room transition, respect doors the game keeps closed.
+
+### S10, our own sound: passed
+
+- Question: can we reach the game's FMOD and play our own positioned sound, and how far do the game's positioned events go without it? Pass: the user hears a sound move as the player walks past.
+- Part one: `PlaySound` of `/SFX/GoldCoinRewardDrop` on an exit door every 1.5 seconds moved correctly as the player walked past. Several loops returned 0 (`/SFX/BatGroupLoop`, `/Leftovers/SFX/MagicBarrierLoop`, `/Leftovers/SFX/FireAmbientLoopMATCH`), and `ZeusDropLoop` returned an id but was silent.
+- Part two: a chime synthesized in memory as a WAV image (`FMOD_OPENMEMORY | FMOD_CREATESAMPLE | FMOD_3D`, `FMOD_CREATESOUNDEXINFO` size 224) played at a door through the game's core system and panned as the player walked past.
+- Played alternately with the coin at the same door, the chime panned and faded by different rules: ours was a core channel with FMOD's default inverse rolloff (minimum 250, maximum 4000) on the master group; the game's are Studio events with their own panner, curves and buses (so the game's volume settings do not apply to ours either). Superseded later the same day by the decision to use our own mixer.
+- The listener, sampled every half second while walking in `F_Combat19`, was 105 units right of the hero while the camera was held near the room's edge, then 14 to 31 units away while it followed.
+
+### Native hot reload planned
+
+- User requirement: `/reload` must reload the Lua module, locale and data, and the native core; nothing short of a change to the native loader may need a relaunch. The loader and core split in `CLAUDE.md` came from this.
+
+### Windows spikes
+
+- Decision: the Windows spikes gate the foundation phase, so it is built knowing both platforms. They answer each Mac question for the Windows build, checking only what differs. All Windows native code was written first and tested in two sittings on a Windows PC, so the player relaunched as little as possible: sitting 1 at the main menu (W1, W2, W3, W5, W6), sitting 2 with the save loaded (the rest of W2, then W8). Each native piece can be switched off with a `disable-<piece>` file so one crash cannot block the rest. The save was backed up once before sitting 2.
+- Narrowed during sitting 2 (user decision): the Windows PC proves only the Windows-specific native pieces, once; development continues on the Mac. W4 and W7, which run only the game's own Lua, were skipped.
+
+### W0, inspection: passed
+
+- In the Windows 11 ARM VM with LLVM's `llvm-readobj` and `llvm-pdbutil`; the game cannot run there ("No available D3D12 adapter found"). Dumps are in `recon/out/windows/`.
+- Steam's public branch launches `Ship\Hades2.exe` with `/c ../ /steampowered ...`, linked 2026-09-23. `Ship\Hades2.pdb` matches (GUID {0D00D05B-E796-4B16-B44C-A131535CACAB}, age 1) and names every engine symbol the Mac uses, for example `?LuaInterface@ScriptManager@sgg@@2ULua@@A`, `?sIsParsingScripts@ScriptManager@sgg@@0IC`, `?mFmodCoreSystemPtr@AudioManager@sgg@@3PEAVSystem@FMOD@@EA`, the six component virtual tables, `OnSelected` and `ToString`.
+- Imports: `d3d12.dll`, `dxgi.dll`, `fmod.dll`, `fmodstudio.dll`, `SDL2.dll` (2.32.6), `steam_api64.dll` and EOS (delay-loaded), and system DLLs; from `WINMM.dll` only `timeBeginPeriod`, `timeEndPeriod`, `timeGetTime` and `timeGetDevCaps`. No raw input and no XInput.
+
+### W1, getting in: passed
+
+- Proxy `winmm.dll`: not a KnownDLL, only four timer imports, nothing to do with graphics. All 180 exports forwarded by full path; `rust-lld` because `link.exe` refuses forwarders on the command line. The updated `Hades2.exe` has a `.bind` section (Steam's DRM wrapper), which did not disturb the import hooks.
+- First launch found the crash reporter (`Ship\crashpad_handler.exe`) loading our DLL after a crash: it truncated our log, started speech and tried to open the dev port. Fixed by forwarding only outside `Hades2.exe`. Then the game played normally through the main menu, Options, a save load and a run room.
+
+### W2, heartbeat, Lua and dev server: passed
+
+- First tick 3.3 seconds after loading, on the main thread; the bridge went into the first environment. Empty pumps ran at 676 a second during startup, then a steady 60 at the menu; `SDL_GameControllerUpdate` was never called even with a gamepad connected. With the game in the background, eval answered at the menu; the save load was seen as generation 1 and the bridge reinstalled at once; eval then read the run (`F_Combat19`).
+- Hooking `GetCommandLineA` to add `/RequireFocusToUpdate=false` did nothing and the game froze in the background; the `__p___argc` and `__p___argv` imports now return the real arguments plus ours.
+
+### W3, speech: passed with JAWS
+
+- First launch crashed inside `prism_backend_output` when the menu hook first spoke "Play": the JAWS backend (COM) was set up on Prism's loading thread and called from the main thread. Fixed by one speech thread that loads Prism and makes every call. Then every main menu and Options focus move was spoken. Prism 0.18.1 from another project. NVDA and the Windows voice were not tried.
+- Rechecked on the Mac afterwards, since output moved off the main thread there too: the reader was ready 5 ms after the plugin was added, and main menu focus moves were spoken as before.
+
+### W4 and W7: skipped (Lua-only, the same on both platforms)
+
+### W5, owning input: passed
+
+- Every key arrived as messages; the game never called `GetKeyState`. Injected S and W each moved the menu once; a held S for three seconds repeated like a real key (22 moves); an injected Return on Options opened it. With S and W swallowed, the player's presses moved nothing. Injected keys only act while the game window is active.
+- Gamepad as on Mac: buttons 11 and 12 for the d-pad; swallowing them and axes 0 and 1 silenced the player's d-pad and stick; an injected d-pad down held three seconds scrolled the menu seven times.
+
+### W6, the C++ menus: passed
+
+- The hook went into all six tables at entry 22, as on Mac, with the Mac's field offsets. Main menu buttons spoke their text (`PlayGameButton` "Play", `SettingsButton` "Options", `WebsiteButton` "Website", `ExitButton` "Quit"); Options read as on Mac, with the same gaps as S8.
+
+### W8, our own sound: passed
+
+- The FMOD exports resolved from `Ship\fmod.dll`; four chimes 700 units to the hero's left and right in turn were heard alternating sides; `listener()` read the hero's position and a height of 500.
+
+### Project structure decided
+
+- After studying wotr-access's graph navigator and gdaccess's audio in depth, the framework plan and spike record (`docs/architecture.md`, `docs/spikes.md`) were retired; their durable content moved into `CLAUDE.md` (rewritten in gdaccess's shape) and this devlog.
+- The mod owns the UI entirely; the game's stops are nodes in our graph and we never insert stops into the game's navigation. C++ menus follow the game's focus only until their components can be enumerated. Reasons: the game's cursor is spatial (nearest button in a direction), so a synthetic stop would have to be a real invisible component placed on screen, ordered by geometry and carrying hover effects and a mouse target; scrolling lists (Codex, bounties) only instantiate visible rows; C++ menus cannot take extra stops at all. wotr-access (which runs its game in mouse mode and never touches the console navigation) and gdaccess ("we own the UI state") reached the same rule.
+- No player-facing focus mode (gdaccess's rule): each screen declares whether it owns the keyboard, decided every frame from the screen stack.
+- Reasons recorded for the 2026-10-01 Hell2Modding decision: the Mac forces our own host anyway and a second host on Windows would double what we maintain; Hell2Modding blocks `package.loadlib` except an allowlist and speaks only through Tolk, ruling out Prism and our own audio; the dev server and hot reload stay identical on both platforms. Cost: tracking Windows game updates ourselves through the PDB.
+- Our own mixer beside the game's FMOD, ported from gdaccess, replaces playing cues through the game's FMOD. Reason (user): the game applies its own effects on its buses, so even a value passed exactly, such as a full left pan, is not heard as given.
+- Localization follows wotr-access: string tables per language, looked up by key, English always loaded as the fallback.
+
+### The plan for the framework
+
+Recorded once here; from now on the code is the record.
+
+- Layers. Native host (Rust) provides capabilities: entry, symbols, tick, the Lua gate, the bridge, speech, input capture and injection, C++ menu reading, the mixer, the dev server; hot reload through a small permanent loader (constructor, interposes, method replacements, table entries, dev socket) forwarding through a function-pointer table into a core library `dlopen`ed from a fresh copy each time. Lua host (permanent, small): installs every game-function wrap once, each forwarding to the current module; loads, reloads (refusing an unchanged hash) and disposes the module; runs `module.tick(dt)` under `xpcall`. Lua module (hot-reloadable): everything else, ticking one ordered pipeline: language poll, input, screen manager, status watchers, world model, cursor and audio, event flush.
+- Layout: `native/`; `lua/host/`; `lua/core/` (pure Lua, no game references, unit-tested with stock Lua 5.2: graph, navigator, announcer, message, text cleaner, settings, input registry, typeahead, directions, sonar scheduler); `lua/mod/` (`screens/`, `world/`, `audio/`, `input/`, `settings/`, `dev/`, `wraps/` with one file per wrap group); `locale/<lang>/`; `assets/audio/`; `tests/`.
+- UI, from wotr-access: immediate-mode graph rebuilt from live state on every operation, only cursor state persisting (per screen while covered, dropped on close); two-tier identity (reference, then structural key) with tiered reconcile (suggested move, same reference, same key, nearest survivor in the land group, nearest in previous order, start node preferring the selected member); tab stops and regions as metadata; pull-based announcements with path-diff composition; node behavior as data with typed announcement parts and live parts; control types as registry values; typeahead scoped to the stop; synthetic nodes kept out of land groups; idle rebuilds throttled to about every six frames with live parts watched every frame. Landing on a game-backed node calls `TeleportCursor({ DestinationId = id, ForceUseCheck = true })`. A generic fallback screen reads any Lua screen's components in reading order, trying known identity fields (`Data`, `ResourceData`) before text boxes.
+- Audio, from gdaccess: one mixer on its own output device (tones, loops with a stale watchdog, cached one-shots, groups with replace, predelay, rear high-shelf cut, equal-power pan, PCM input for positional voices); Lua computes pan and gain relative to Melinoë; the sonar scheduler (log-distance period, id-hash phase, same-kind collision push, grace, catch-up) in pure Lua; cue systems as lenses with scope, modes and settings; one audio gate for menus, dialogue and cutscenes; a sound glossary. Hades needs things gdaccess lacks: projectile tracking and exit and reward beacons; its ranges and periods need retuning for smaller rooms and faster combat; the Mac needs its own PCM speech path for positional voices.
+- World: proxies diffed from live tables, one per object for life; one taxonomy (exits with their rewards, rewards and loot, NPCs, shops and wells and fountains, gathering points, consumables, interactables and story points, enemies, hazards) driving the scanner, cue sounds and settings; the scanner steps categories and distance-sorted items; directions with screen-up as north.
+- Settings: a typed tree in one flat file of dotted keys, saved on every set, unknown keys preserved, rendered generically.
+- Build order: (1) foundation: hot reload of both layers, Lua host, logger, speech facade, `Message`, locale, first text cleaner, input pipeline end to end, settings persistence, unit test harness, `/reload`, `/speech`, `/input`, `/module`, an audit command adapted from wotr-access; (2) UI core: graph, screen manager, fallback screen, C++ menus following focus, main menu into a run, boon choice, mod settings, `/gui`; (3) world: world model, taxonomy, scanner, teleport, directions; (4) audio: mixer, ear frame, sonar, beacons, glossary, then cue design with the player; (5) combat: status watchers, health and damage feedback, telegraphs, projectiles, positional voices; (6) breadth: remaining screens, owned C++ menus, languages, installers, manual.

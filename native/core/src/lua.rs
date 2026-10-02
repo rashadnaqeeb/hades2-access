@@ -3,7 +3,7 @@
 //! The engine keeps its `lua_State*` in the global
 //! `sgg::ScriptManager::LuaInterface`. The state stays at one address for the
 //! whole session but is reset in place on every save load, after which the
-//! loader thread re-runs every game script (see docs/spikes.md, S3).
+//! loader thread re-runs every game script (see docs/devlog.md, S3).
 //!
 //! Calling into Lua while another engine thread is inside it corrupts the
 //! game, so every call goes through [`with_state`], which runs only on the

@@ -1,69 +1,107 @@
 # Hades 2 Access
 
-Screen-reader accessibility mod for Hades II, for blind players on macOS (native arm64) and Windows. The framework plan, the facts about the game it rests on, and the roadmap are in `docs/architecture.md`; the proofs of concept and what each one taught us are in `docs/spikes.md`. Read both before starting work.
+Screen-reader accessibility mod for Hades II, for blind players on macOS (native arm64) and Windows.
 
-## Where the project is
+History, spike results, the framework plan and the reasons behind decisions are in `docs/devlog.md`. Append dated notes there; add to this file only a durable fact, rule or trap.
 
-- Every Mac spike (S1 to S10) and every Windows spike (W0 to W8, with W4 and W7 skipped as not Windows-specific) has passed; results are in `docs/spikes.md`. Phase 1 comes next, developed on the Mac.
-- `native/core` is shared and compiles for both platforms; `native/macos` is the Mac entry layer and `native/windows` the Windows one. Each entry crate compiles to nothing on the other platform, so the whole workspace builds everywhere. The Windows entry layer passed W1 to W8.
-- The spike code in `native/` is the first version of the real thing. Exploratory Lua used to set up and check spikes is in `scripts/spikes/`, for repeating them.
+## Game facts (version 1.143476)
+
+### Engine and Lua
+
+- Mac: one arm64 binary, not stripped; `sgg::` symbols are local, found by walking the Mach-O symbol table. Windows: `Ship\Hades2.exe` with a matching `Ship\Hades2.pdb` naming the same symbols.
+- Lua 5.2, statically linked. Mac exports the C API; Windows does not, so its addresses come from the PDB. Never use the shipped `lua52.dll`.
+- The `lua_State*` is in `sgg::ScriptManager::LuaInterface`. It keeps one address but is reset in place at startup and on every save load, then the loader thread re-runs every script with `sgg::ScriptManager::sIsParsingScripts` = 1 and deserializes the save. Starting a run re-runs every script without resetting, so globals survive it. In normal play Lua runs on the main thread only.
+- The sandbox has no `io`, `os` or `package`. Saves use whitelists, so mod globals never reach a save. Functions that wait must run inside the game's `thread(...)`.
+
+### Frame loop and input
+
+- Tick: `-[MetalKitApplication update]` on Mac; the empty `PeekMessageA` pump on Windows. During loading, and while unfocused unless `RequireFocusToUpdate` is false, the frame spins at tens to hundreds of thousands of calls a second.
+- Keyboard: AppKit events on Mac, window messages on Windows. Gamepad: the engine polls `SDL_GameControllerGetButton` and `GetAxis` every frame; d-pad up and down are buttons 11 and 12, the left stick axes 0 and 1. Key codes are the platform's own (Mac virtual key codes, Windows `VK_*`). The game's menus move with W, A, S and D.
+- The engine's `OnKeyPressed` is off in shipping builds; mod keys come from native capture.
+
+### Lua screens
+
+- Open screens are in `ActiveScreens`, ordered by `ActiveScreenOrder`; see `OnScreenOpened` (`UILogic.lua:599`), `GetTopScreen` (`:625`), `HandleScreenInput` (`:883`).
+- Pressing a button the game's way, as `HandleScreenInput` does: skip if another open screen has `IgnoreOtherScreenInput` or `IsInputAllowed({})` is false; require `IsUseable({ Id = button.Id })`; play `button.Sound`; call `CallFunctionName(button.OnPressedFunctionName, screen, button)`.
+- `TeleportCursor({ DestinationId = id, ForceUseCheck = true })` moves the game's cursor and runs its hover handler. Scrolling lists (Codex, bounties) create only visible rows.
+- An extra `OnMouseOver{ function(triggerArgs) ... end }` fires once per focus move; `triggerArgs.TriggeredByTable` is the component table.
+- Item identity is screen-specific. Boon choice (`UpgradeChoice`): buttons have `Data` (trait; `Data.Name`, `Data.Rarity`), `Index`, `Type`, `UpgradeName`. Inventory (`InventoryScreen`): `ResourceData.Name`, count in `GameState.Resources[name]`; the button's `Name` is only a template.
+- Dialogue (`ActiveScreens.Dialog`) fires no mouse-over events.
+
+### C++ menus
+
+- Main menu, pause, settings, key mapping, save and load, and language are C++ `sgg::MenuScreen`s (`Content/Game/GUI/*.sjson`). Focus is caught by replacing virtual `OnSelected`, entry 22, in the tables of `GUIComponentButton`, `Slider`, `NumBox`, `Dropdown`, `KeyMappingScreen::RemappableButtonComponent` and `GUIComponent`.
+- Offsets (both platforms): data name `GUIComponent + 0x90`; button's text box `GUIComponentButton + 0x580`; text `GUIComponentTextBox + 0x5a8`; edited config option `GUIComponent + 0x4a0`. Strings are 24-byte `eastl::basic_string<char>`, short form flagged by the last byte's sign.
+- Values come from `GetConfigOptionValue({ Name = option })`; sliders are 0 to 1. Known gaps: labels for sliders and number boxes, number-box choice names, key-binding rows, and save slots (one marked-up string to parse into fields).
+
+### World
+
+- Exits `MapState.OfferedExitDoors` (`ReadyToUse` when unlocked; `door.Room.ChosenRewardType`); enemies and NPCs `ActiveEnemies`; obstacles and rewards `MapState.ActiveObstacles`. Filter with `IsUseable({ Id = id })`: most obstacles with `UseText` are scenery. The hero is `CurrentRun.Hero.ObjectId`.
+- "Can the player use this from here": `OnActiveUseTarget` / `OnActiveUseTargetLost`, or `SessionMapState.ActiveUseTarget`. `GetUseTargetId({})` is the UI cursor's target, not the world's.
+- `Teleport({ Id = hero, OffsetX = x, OffsetY = y })` with no destination is absolute. `GetLocation`, `GetDistance`, `HasLineOfSight`, `IsLocationBlocked` work from Lua. `GetMapName` does not exist.
+
+### Text and audio
+
+- Text: `Content/Game/Text/<lang>/*.sjson`, 15 languages, markup `{#Format}`, `{$Keywords.X}`, `{!Icons.X}`, glyphs like `{I}` (counts in `recon/out/text_brace_codes.txt`). `GetDisplayName{ Text = key }`, `GetLanguage({})`.
+- FMOD Studio. `PlaySound({ Name = event, Id = objectId })` returns an id or 0, and an id is not proof of sound: an event may load only where it can appear. Events are listed in `Content/Audio/GUIDs.txt`. The core system is `sgg::AudioManager::mFmodCoreSystemPtr`. The listener is the camera (`mListenerLocation`, 500 units up), placed at (x, height, -y) for world (x, y).
 
 ## Paths
 
-- `recon/out/` (gitignored): symbol tables, the engine's Lua API name list, markup token counts, and the FMOD event list, dumped from the Mac binary of version 1.143476. `recon/out/windows/` holds W0's copies of the Windows binaries and PDB with their import, export and public-symbol dumps. Regenerate either from the game files; never commit them.
-- `reference/` (gitignored): Hell2Modding and its base, the Hades II Lua fork, ModUtil, ENVY, the mod template, and two other mods' sources. `scripts/fetch-reference.sh` recreates it at the commits the docs were written against.
-- Sibling projects, on the Mac: `~/Documents/wotr-access` is the structural model (speech, UI graph, screens, dev server); `~/Documents/voiceunder` is the Hades 1 mod and the engine-technique model, including a working Windows injection for Hades 1. They may not exist on another machine.
+- `recon/out/` (gitignored): dumps from the Mac binary; `recon/out/windows/`: the Windows binaries, PDB and dumps. Regenerate from game files; never commit.
+- `reference/` (gitignored, `scripts/fetch-reference.sh`): Hell2Modding (only as a record of Windows offsets and symbols), the Hades II Lua fork, ModUtil, ENVY, the mod template, two other mods.
 
 ### Mac
 
-- Game install: `~/Library/Application Support/Steam/steamapps/common/Hades II/Hades II.app/Contents`. Game Lua is plain text in `Resources/Content/Scripts`; localized text is in `Resources/Content/Game/Text/<lang>/*.sjson`.
-- Game log, saves and settings: `~/Library/Application Support/Supergiant Games/Hades II/`. The mod's logs are written there too: `hades2access.log` (in-game) and `hades2access-launcher.log`.
-- Mod install directory: `~/Library/Application Support/Hades2Access/`. It holds the native library, `libprism.dylib`, the `prism-plugins` folder, and the dev server marker `devserver.enable`. The game cannot read anything under `~/Documents`, so nothing it loads may live in the repo.
+- Game (default Steam library): `~/Library/Application Support/Steam/steamapps/common/Hades II/Hades II.app/Contents`; Lua in `Resources/Content/Scripts`, text in `Resources/Content/Game/Text`.
+- Game log, saves, settings and the mod's logs (`hades2access.log`, `hades2access-launcher.log`): `~/Library/Application Support/Supergiant Games/Hades II/`.
+- Mod install directory: `~/Library/Application Support/Hades2Access/` (library, `libprism.dylib`, `prism-plugins`, `devserver.enable`). Nothing the game loads may live under `~/Documents` (macOS privacy protection blocks it).
 
 ### Windows
 
-Found in spike W0 (details in `docs/spikes.md`); record each new answer here.
+- Game (default Steam library): `C:\Program Files (x86)\Steam\steamapps\common\Hades II`, running `Ship\Hades2.exe`.
+- Game log, saves, settings: `%USERPROFILE%\Saved Games\Hades II`.
+- Mod: `Ship\winmm.dll` (delete it to uninstall) and `Hades2Access` beside `Ship` (`prism.dll`, `prism-plugins`, `devserver.enable`, `disable-<piece>` switches, `save-backups`).
 
-- Game install: `C:\Program Files (x86)\Steam\steamapps\common\Hades II`. Steam's public branch runs `Ship\Hades2.exe`, with `Hades2.pdb` beside it; the `Release` and `Debug` folders belong to test branches. Game Lua and text are under `Content`, as on Mac.
-- Game log, saves and settings: `%USERPROFILE%\Saved Games\Hades II` (`Hades II.log`, `Profile1.sav`, settings in `GlobalSettingsWin.sjson`).
-- Mod install directory: `Hades2Access` in the game's install folder, beside `Ship` (W1). It holds `prism.dll`, the `prism-plugins` folder, the dev server marker `devserver.enable`, the `disable-<piece>` switches, and `save-backups`. The proxy DLL itself is `Ship\winmm.dll`; deleting it uninstalls the mod.
-- The Windows 11 VM on the Mac has Hades II installed but cannot run it (no DirectX 12 adapter); it is fine for read-only inspection, with LLVM's tools in `C:\Program Files\LLVM\bin`. Running tests needs a real Windows PC.
-
-## Development workflow
+## Build and run
 
 ### Mac
 
-- One-time setup: copy `.env.example` to `.env` and point `PRISM_DYLIB` at a universal `libprism.dylib`. In Steam, set Hades II's launch options to `<repo>/scripts/macos/Hades2Access.app %command%`, using the repo's absolute path.
-- Build and install: `scripts/macos/deploy.sh`. It builds with the dev server, installs everything into the install directory, and is safe to run while the game is running; the new library takes effect at the next launch.
-- Testing uses the user's own save in slot 1, which has nearly everything unlocked (a copy in another slot did not work out). It was backed up once, to `~/Library/Application Support/Hades2Access/save-backups/2026-10-01_221810`; do not keep making backups. Restore it (copy that folder's files back into the save folder, with the game closed) only when development is done or if something breaks, and ask the user first. `scripts/macos/backup-saves.sh` makes a new backup if the user asks for one.
-- The game's music is muted for testing so the user can hear menu sounds: `MusicVolume = 0.0` was added to `GlobalSettingsmacOS.sjson` in the game data folder, with the game closed. Remove that line when development is done.
+- Setup: `.env` from `.env.example` with `PRISM_DYLIB`; Steam launch options `<repo>/scripts/macos/Hades2Access.app %command%` (absolute path).
+- `scripts/macos/deploy.sh` builds with the dev server and installs; safe while the game runs, effective at the next launch.
+- `scripts/macos/backup-saves.sh` backs up the save folder.
 
 ### Windows
 
-- One-time setup: Rust with the `x86_64-pc-windows-msvc` target and the Visual Studio build tools. Linking uses the `rust-lld` that ships with Rust (set in `native/.cargo/config.toml`, which cargo reads only when run inside `native/`), because MSVC's `link.exe` will not make the proxy's forwarded exports. Prism: copy `prism.dll` (0.18.1 or later) into the install directory, or set `PRISM_DLL` in `.env` for deploy to copy.
-- Build and install: `scripts/windows/deploy.sh`, from Git Bash. It builds with the dev server and installs `Ship\winmm.dll` and the install directory. It is safe to run while the game is running: the loaded DLL is renamed aside and the new one takes effect at the next launch.
-- Launch: from Steam as usual, with no launch options. When the dev server marker exists, the dev build adds `/RequireFocusToUpdate=false` to the arguments the game reads (the C runtime's `argv`).
-- Turning a piece off: create `disable-tick`, `disable-input`, `disable-menus`, `disable-audio` or `disable-speech` in the install directory and relaunch.
-- Saves: backed up once, at the main menu before the save was first loaded, to `<game>\Hades2Access\save-backups\2026-10-02_131332`; do not keep making backups. Restore it (copy its files back into the save folder, with the game closed) only if something breaks, and ask the user first. `scripts/windows/backup-saves.sh` makes a new backup, with the game closed, if the user asks for one.
-- A Windows PC was used once, for the W spikes; development continues on the Mac (user decision, 2026-10-02). If a Windows PC is used again, test only what is Windows-specific: the native pieces, not the Lua side, which runs the same game scripts on both platforms.
-- Left on that PC: the mod is still installed (deleting `Ship\winmm.dll` uninstalls it), the game's music is muted (`MusicVolume = 0.0` in `GlobalSettingsWin.sjson`), and the save backup above. Its screen reader is JAWS.
+- Setup: Rust with `x86_64-pc-windows-msvc` and the VS build tools; linking uses `rust-lld` from `native/.cargo/config.toml` (cargo must run inside `native/`). `prism.dll` 0.18.1+ in the install directory or `PRISM_DLL` in `.env`.
+- `scripts/windows/deploy.sh` from Git Bash; safe while the game runs. Launch from Steam with no options.
+- `scripts/windows/backup-saves.sh` backs up the save folder, with the game closed.
 
-### Both platforms
+### Both
 
-- The user launches the game from Steam. Claude does not launch or quit the game.
-- Claude sets up test situations through the dev server with the game's own functions (opening screens, spawning loot, starting runs), because the user cannot reach most screens from memory. Say what is now on screen and which keys to press. `scripts/spikes/` has ready-made setups.
-- Drive the running game with `scripts/dev.sh health`, `scripts/dev.sh log`, and `scripts/dev.sh eval 'lua'` (or `eval -` for standard input). Eval waits for the Lua gate, so it answers once the game is not loading. `dev.sh` is a bash script that uses curl; on Windows, run it from Git Bash.
-- Lint: `cargo clippy --release --features devserver` in `native/`; keep it free of warnings, with and without the feature. Also check the other platform's target: on a Mac, `cargo clippy --target x86_64-pc-windows-msvc --features devserver`; on Windows, `cargo clippy --target aarch64-apple-darwin --features devserver` (after `rustup target add aarch64-apple-darwin`).
+- Lint in `native/`: `cargo clippy --release --features devserver`, warning-free with and without the feature, and also for the other platform's target (`--target x86_64-pc-windows-msvc` on Mac, `--target aarch64-apple-darwin` on Windows).
+
+## The dev loop
+
+- The user launches the game from Steam. Claude does not launch or quit it.
+- `scripts/dev.sh health | log | eval 'lua' | eval - | input | swallow-keys | swallow-buttons | swallow-axes | press-key | press-button`. The server is loopback port 8790, in builds with the `devserver` feature and only when `devserver.enable` exists. Eval waits for the Lua gate.
+- Set up test situations with the game's own functions (open screens, spawn loot, start runs; see `scripts/spikes/`), then tell the user what is on screen and which keys to press.
+- Injected keys act only while the game window is active.
 
 ## Rules
 
-- No Hell2Modding: our own native host on both platforms, no dependency on or coexistence design for it, unless something proves impossible without it. Its source is kept only as a record of Windows offsets and symbol names.
 - Native code provides capabilities; Lua owns behavior.
-- Native code enters Lua only through the gate in `native/core/src/lua.rs`, from the main-thread tick. The only other Lua C API use is inside bridge functions, on the state Lua called them with.
-- Hook the game as lightly as possible, in this order of preference: Lua-side wraps, then the platform's way of replacing methods or imported functions (Objective-C method replacement and dyld interposing on Mac, import table entries on Windows), then virtual-table patches. Inline code patching is a last resort; it is untested on both platforms.
-- Speech does not interrupt by default; focus moves and immediate key feedback interrupt.
-- Every string the mod speaks comes from the mod's locale tables; game text is passed through, never re-translated.
-- Read game state live at speak time; never cache it.
+- Native code enters Lua only through the gate in `native/core/src/lua.rs`, from the main-thread tick. The only other Lua C API use is inside bridge functions, on the state Lua called them with. Every Prism call goes through the speech thread.
+- Hook as lightly as possible: Lua wraps, then method or import replacement, then virtual-table patches. Inline code patching is a last resort.
 - Activate game elements through the game's own handlers, with their sounds and guards.
+- Read game state live; never cache it. Never hold a game object or a graph node across frames: hold an id or key and resolve it when used.
+- Speech does not interrupt by default; focus moves and immediate key feedback interrupt.
+- Every string the mod speaks comes from the locale string tables (`locale/<lang>/<table>.json`, looked up by key, English always the fallback). Game text is passed through, never re-translated. Debug output is the only exception.
 - Never ship content derived from Supergiant's files; generate it on the player's machine.
-- Record every spike's result, pass or fail, in `docs/spikes.md`.
+- Isolate errors at every entry point with `xpcall` and a logged traceback.
+- Match audio levels by ear, not by meter.
+- Record every spike's result, pass or fail, in `docs/devlog.md`.
+
+## Traps
+
+- A missed `dispose` step shows up as doubled speech or audio after a reload.
+- Game sound events must be loaded everywhere they play.
