@@ -80,6 +80,7 @@ Ground rules:
   - Screen readers that ship their own Prism backend plugin are supported by putting the plugin, or a link to it, in the install directory's `prism-plugins` folder. Every `.dylib` there is registered before `prism_registry_acquire_best` picks the best running reader. Plugin backends rank above Prism's built-in ones.
   - The native table `Hades2AccessNative` (`speak(text, interrupt)`, `stop()`) is installed through the Lua gate. It went into the first Lua environment 2 seconds after launch, and back in automatically 0.7 seconds after a save load rebuilt Lua. A presence check through the gate runs about every 60 frames, plus immediately when the environment generation changes.
   - The Lua C API resolver is passed from the platform layer to `lua::init`, so the core decides which functions it needs.
+- Rechecked 2026-10-02 after W3 moved every Prism call onto one dedicated `speech` thread (the game crashed when JAWS was called from the main thread after being set up on another): the user's screen reader came up ready 5 ms after the plugin was added, and main menu focus moves were spoken as before.
 
 ## Stage B: gates Phase 2 (UI). Any order after Stage A.
 

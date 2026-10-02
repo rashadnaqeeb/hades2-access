@@ -345,7 +345,7 @@ Designed together with the player, starting from the candidate list above.
 
 ### Windows port
 
-The W spikes in `docs/spikes.md` come before Phase 1, on a Windows PC: the proxy DLL, PDB symbol resolution, the tick, input, menus, speech and audio, behind the platform boundaries `native/core` already has. After them, each phase is built and tested on both platforms.
+Done before Phase 1: the W spikes in `docs/spikes.md` proved the Windows entry layer (`native/windows`: a proxy `winmm.dll`, PDB symbol resolution, import-table hooks for the tick, keyboard and gamepad, the menu hook, speech and audio) on a Windows PC. Development continues on the Mac (user decision, 2026-10-02). Native changes are linted for both targets on every commit; testing them in the game on Windows needs a Windows PC, which is not currently planned, so Windows-specific native code should change as little as possible.
 
 ### Phase 5: breadth
 

@@ -4,9 +4,9 @@ Screen-reader accessibility mod for Hades II, for blind players on macOS (native
 
 ## Where the project is
 
-- Every Mac spike (S1 to S10) and every Windows spike (W0 to W8, with W4 and W7 skipped as not Windows-specific) has passed; results are in `docs/spikes.md`. Phase 1 comes next, developed on the Mac. One shared change still needs checking on the Mac: speech now runs on its own thread (W3), so recheck S5.
+- Every Mac spike (S1 to S10) and every Windows spike (W0 to W8, with W4 and W7 skipped as not Windows-specific) has passed; results are in `docs/spikes.md`. Phase 1 comes next, developed on the Mac.
 - `native/core` is shared and compiles for both platforms; `native/macos` is the Mac entry layer and `native/windows` the Windows one. Each entry crate compiles to nothing on the other platform, so the whole workspace builds everywhere. The Windows entry layer passed W1 to W8.
-- The spike code in `native/` is the first version of the real thing. Exploratory Lua used to set up and check spikes is in `scripts/spikes/`, ready to rerun on Windows.
+- The spike code in `native/` is the first version of the real thing. Exploratory Lua used to set up and check spikes is in `scripts/spikes/`, for repeating them.
 
 ## Paths
 
@@ -45,9 +45,8 @@ Found in spike W0 (details in `docs/spikes.md`); record each new answer here.
 - Launch: from Steam as usual, with no launch options. When the dev server marker exists, the dev build adds `/RequireFocusToUpdate=false` to the arguments the game reads (the C runtime's `argv`).
 - Turning a piece off: create `disable-tick`, `disable-input`, `disable-menus`, `disable-audio` or `disable-speech` in the install directory and relaunch.
 - Saves: backed up once, at the main menu before the save was first loaded, to `<game>\Hades2Access\save-backups\2026-10-02_131332`; do not keep making backups. Restore it (copy its files back into the save folder, with the game closed) only if something breaks, and ask the user first. `scripts/windows/backup-saves.sh` makes a new backup, with the game closed, if the user asks for one.
-- This PC is only for the one-off Windows spikes; development continues on the Mac (user decision, 2026-10-02). Test only what is Windows-specific: the native pieces, not the Lua-side spikes, which run the same game scripts on both platforms.
-- The game's music is muted for testing: `MusicVolume = 0.0` in `GlobalSettingsWin.sjson`, set with the game closed. Turn it back up when development is done.
-- The screen reader on this PC is JAWS, so W3 speaks through JAWS first.
+- A Windows PC was used once, for the W spikes; development continues on the Mac (user decision, 2026-10-02). If a Windows PC is used again, test only what is Windows-specific: the native pieces, not the Lua side, which runs the same game scripts on both platforms.
+- Left on that PC: the mod is still installed (deleting `Ship\winmm.dll` uninstalls it), the game's music is muted (`MusicVolume = 0.0` in `GlobalSettingsWin.sjson`), and the save backup above. Its screen reader is JAWS.
 
 ### Both platforms
 
@@ -61,7 +60,7 @@ Found in spike W0 (details in `docs/spikes.md`); record each new answer here.
 - No Hell2Modding: our own native host on both platforms, no dependency on or coexistence design for it, unless something proves impossible without it. Its source is kept only as a record of Windows offsets and symbol names.
 - Native code provides capabilities; Lua owns behavior.
 - Native code enters Lua only through the gate in `native/core/src/lua.rs`, from the main-thread tick. The only other Lua C API use is inside bridge functions, on the state Lua called them with.
-- Hook the game as lightly as possible, in this order of preference: Lua-side wraps, then the platform's way of replacing methods or imported functions (Objective-C method replacement and dyld interposing on Mac), then virtual-table patches. Inline code patching is a last resort; it is untested on Mac.
+- Hook the game as lightly as possible, in this order of preference: Lua-side wraps, then the platform's way of replacing methods or imported functions (Objective-C method replacement and dyld interposing on Mac, import table entries on Windows), then virtual-table patches. Inline code patching is a last resort; it is untested on both platforms.
 - Speech does not interrupt by default; focus moves and immediate key feedback interrupt.
 - Every string the mod speaks comes from the mod's locale tables; game text is passed through, never re-translated.
 - Read game state live at speak time; never cache it.
