@@ -53,6 +53,7 @@ const FUNCTIONS: &[(&CStr, lua::CFunction)] = &[
     (c"controls", controls_list),
     (c"menu_texts", menu_texts),
     (c"menu_refocus", menu_refocus),
+    (c"save_slot", save_slot),
     (c"gamepad_glyphs", gamepad_glyphs),
     (c"gamepad_type", gamepad_type),
 ];
@@ -401,6 +402,21 @@ unsafe extern "C" fn menu_refocus(state: *mut c_void) -> c_int {
     with_args(state, |args| {
         args.push_boolean(menus::refocus());
         1
+    })
+}
+
+/// `save_slot(index)`: whether the open save slot screen's slot `index`
+/// (from 1) holds a save, whether its God Mode label is shown, and the
+/// label's text; nothing when no save slot screen is open (see
+/// `menus::save_slot`).
+unsafe extern "C" fn save_slot(state: *mut c_void) -> c_int {
+    with_args(state, |args| {
+        let slot = args.number(1).filter(|index| *index >= 1.0).and_then(|index| menus::save_slot(index as usize));
+        let Some(slot) = slot else { return 0 };
+        args.push_boolean(slot.saved);
+        args.push_boolean(slot.god_mode);
+        args.push_string(&slot.god_mode_label);
+        3
     })
 }
 

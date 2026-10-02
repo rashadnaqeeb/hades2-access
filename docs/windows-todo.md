@@ -46,9 +46,9 @@ The core reads the game's controls from `sgg::Controls::Scheme` (`native/core/sr
 
 ## Save slots
 
-A save slot button and its delete button are numbered by their place in the save slot screen's lists (`RemoteProfileScreen` + 0x2d0 and + 0x300, both seen in the Windows build's disassembly), found through the button's screen at + 0x5a0.
+A save slot button and its delete button are numbered by their place in the save slot screen's lists (`RemoteProfileScreen` + 0x2d0 and + 0x300, both seen in the Windows build's disassembly), found through the button's screen at + 0x5a0. A slot's God Mode is read from its label in the list at + 0x2e8 (the Windows build passes it from there to `AddSaveInfoText`, as the Mac build does).
 
-- Real machine: choose Play and check each slot reads "Slot N" and its summary, and each delete button "Delete slot N".
+- Real machine: choose Play and check each slot reads "Slot N", its summary and "God Mode: on" or "off" (nothing for an empty slot), and each delete button "Delete slot N".
 
 ## Menu screen text and dialogs
 

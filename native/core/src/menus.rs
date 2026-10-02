@@ -37,7 +37,11 @@
 //!   constructor's argument).
 //! - `RemoteProfileScreen` (the save slots) + 0x2d0: an `eastl::vector` of
 //!   its slot buttons, in slot order (`PressProfileButton` finds the slot
-//!   there); + 0x300: its delete buttons, one per slot (`CreateComponents`).
+//!   there); + 0x2e8: its God Mode labels (text boxes), one per slot; and at
+//!   0x300 its delete buttons, one per slot (`CreateComponents`). A
+//!   slot's label is shown when its save has God Mode on and hidden
+//!   otherwise (`AddSaveInfoText`); an empty slot's label and delete button
+//!   are faded out (`UpdateSyncingState`).
 //! - `KeyMappingScreen::RemappableButtonComponent` (a key binding row, a
 //!   button): + 0x5c0, the control it binds (`Update`, `OnClicked`); + 0x5d0,
 //!   the text box showing a binding that has no picture (`Update`).
@@ -82,7 +86,9 @@ const MAX_SEEN_SCREENS: usize = 8;
 const MAX_SCREENS: usize = 64;
 const MAX_COMPONENTS: usize = 1024;
 /// The save slot screen's lists of buttons, each in slot order.
-const PROFILE_SLOT_LISTS: [usize; 2] = [0x2d0, 0x300];
+const PROFILE_SLOT_LISTS: [usize; 2] = [0x2d0, PROFILE_DELETE_BUTTONS];
+const PROFILE_GOD_MODE_LABELS: usize = 0x2e8;
+const PROFILE_DELETE_BUTTONS: usize = 0x300;
 const MAX_SLOTS: usize = 64;
 
 /// Events kept for Lua between drains; older ones are dropped.
@@ -487,6 +493,54 @@ pub fn screen_texts() -> Option<String> {
             text.push('\n');
         }
         Some(text)
+    }
+}
+
+/// A save slot as its screen shows it.
+pub struct SaveSlot {
+    /// Whether the slot holds a save (its delete button is shown).
+    pub saved: bool,
+    /// Whether its God Mode label is shown.
+    pub god_mode: bool,
+    /// The label's text, shown or not.
+    pub god_mode_label: String,
+}
+
+/// Slot `index` (from 1) of the save slot screen the last focused button
+/// belongs to, or None when that is not an open save slot screen.
+pub fn save_slot(index: usize) -> Option<SaveSlot> {
+    let tables = TABLES.get()?;
+    let (screen, manager) = SCREEN.lock().map(|screen| *screen).ok()?;
+    if screen == 0 || index == 0 {
+        return None;
+    }
+    // SAFETY: the screen is read only while the manager lists it as open,
+    // its lists' entries only after checking their classes.
+    unsafe {
+        if !is_open(screen, manager) {
+            return None;
+        }
+        let screen = screen as *const u8;
+        if Some(screen.cast::<usize>().read()) != tables.profile_screen {
+            return None;
+        }
+        let at = |offset: usize| {
+            pointers(screen.add(offset), MAX_SLOTS)
+                .get(index - 1)
+                .copied()
+                .filter(|&component| component != 0 && component.is_multiple_of(align_of::<usize>()))
+                .map(|component| component as *const u8)
+        };
+        let delete = at(PROFILE_DELETE_BUTTONS)?;
+        let label = at(PROFILE_GOD_MODE_LABELS)?;
+        if Some(label.cast::<usize>().read()) != tables.text_box {
+            return None;
+        }
+        Some(SaveSlot {
+            saved: is_visible(delete),
+            god_mode: is_visible(label),
+            god_mode_label: read_string(label.add(TEXT_BOX_TEXT)),
+        })
     }
 }
 

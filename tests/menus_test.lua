@@ -196,12 +196,18 @@ test("a control glyph in game text is spoken as what the game draws for it", fun
     eq(sim.spoken, { "! Press Right Bumper or X, button" })
 end)
 
-test("a save slot reads its number and summary, and its delete button names the slot", function()
+test("a save slot reads its number, summary and God Mode, and its delete button names the slot", function()
     local sim = setup()
+    local slots = { { true, true, "God Mode" }, { true, false, "God Mode" }, { false, false, "God Mode" } }
+    sim.G.Hades2AccessNative.save_slot = function(index)
+        return table.unpack(slots[index])
+    end
     local summary = "region: \\n {#NameHighlightFormat}EREBUS \\break 30  \\break 30 nights: \\n "
         .. "{#NameHighlightFormat}128 \\break 30  \\break 30 "
     focus(sim, "button", "ProfileButton", "Profile1", summary, "", "", "1")
-    eq(sim.spoken, { "! Slot 1, region: EREBUS. nights: 128, button" })
+    eq(sim.spoken, { "! Slot 1, region: EREBUS. nights: 128, God Mode: on, button" })
+    focus(sim, "button", "ProfileButton", "Profile2", summary, "", "", "2")
+    eq(sim.spoken, { "! Slot 2, region: EREBUS. nights: 128, God Mode: off, button" })
     focus(sim, "button", "ProfileButton", "", "( Empty Save Slot )", "", "", "3")
     eq(sim.spoken, { "! Slot 3, ( Empty Save Slot ), button" })
     focus(sim, "button", "DeleteButton", "", "", "", "", "1")
@@ -251,6 +257,20 @@ test("a new screen's text is read before its focus, and text it changes later is
     sim.spoken = {}
     ticks(sim, 6)
     eq(sim.spoken, {})
+end)
+
+test("the save slots' God Mode labels are not read as the screen's text", function()
+    local sim = setup()
+    sim.G.Hades2AccessNative.save_slot = function()
+        return true, true, "God Mode"
+    end
+    sim.time = 10
+    sim.menu_texts = "TitleText\t\tchoose a save slot\nEasyModeLabel\tProfileScreen_InProgressSave_EasyMode\tGod Mode\n"
+        .. "EasyModeLabel\tProfileScreen_InProgressSave_EasyMode\tGod Mode\n"
+    focus(sim, "button", "ProfileButton", "Profile1", "nights: 127", "", "", "1", "c3")
+    sim.time = 10.2
+    ticks(sim, 1)
+    eq(sim.spoken, { "! choose a save slot, Slot 1, nights: 127, God Mode: on, button" })
 end)
 
 test("a dialog's message is read with its first button", function()

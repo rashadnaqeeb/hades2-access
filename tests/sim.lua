@@ -86,6 +86,7 @@ local function game()
         menu_refocus = function()
             return false
         end,
+        save_slot = function() end,
         gamepad_glyphs = function()
             return sim.gamepad == true
         end,

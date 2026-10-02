@@ -266,3 +266,9 @@ Facts that matter to one module and are recorded in its code (how a button is pr
 
 - An extra `OnMouseOver{ function(triggerArgs) ... end }` fires once per focus move on a Lua screen; `triggerArgs.TriggeredByTable` is the component table. Unused by the mod. Dialog fires no mouse-over events.
 - The inventory (`InventoryScreen`) keeps an item's identity in its button's `ResourceData.Name`, with the count in `GameState.Resources[name]`; the button's `Name` is only a template. Boon choice buttons keep theirs in `Data` (the trait: `Data.Name`, `Data.Rarity`), `Index`, `Type` and `UpgradeName`.
+
+### 2026-10-02: a save slot's God Mode
+
+- The save slot screen read "God Mode, God Mode" after every slot, empty ones too: it has a God Mode label under each slot (`EasyModeLabel`, all one name), and the mod read every shown label as text about the focus.
+- The labels are a list in slot order at `RemoteProfileScreen` + 0x2e8, beside the slot buttons (+ 0x2d0) and delete buttons (+ 0x300). `AddSaveInfoText` shows a slot's label when its save has God Mode on and hides it otherwise; for an empty slot `UpdateSyncingState` fades out its label and its delete button. Native `save_slot(index)` reports whether the slot holds a save (its delete button is shown), whether its label is shown, and the label's text.
+- A slot now reads its God Mode after its summary, "God Mode: on" or "off", and nothing for an empty slot; the labels are no longer read as screen text. Confirmed by the player: "Slot 1, region: The CROSSROADS. nights: 127. kudos: 55,567. updated: 11 Jan 2026 08:05PM, God Mode: on, button". The Windows build passes the label from the same list (read in its disassembly); untested there.

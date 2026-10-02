@@ -20,5 +20,6 @@
   "value.unbound": "unbound",
   "menu.save_slot": "Slot {number}",
   "menu.delete_slot": "Delete slot {number}",
-  "dialog.line": "{speaker}: {text}"
+  "dialog.line": "{speaker}: {text}",
+  "menu.slot_setting": "{name}: {value}"
 }

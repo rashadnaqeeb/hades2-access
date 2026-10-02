@@ -180,11 +180,22 @@ end
 local TYPES = { slider = "slider", numbox = "choice", dropdown = "choice" }
 
 -- The save slot screen's buttons, named by their slot: the slot's own text
--- follows its number; a delete button shows none.
+-- follows its number, then its God Mode; a delete button shows none.
 local SLOT_BUTTONS = {
     ProfileButton = { key = "menu.save_slot", text = true },
     DeleteButton = { key = "menu.delete_slot" },
 }
+
+-- A save slot's God Mode, on or off, for a slot holding a save. The screen
+-- shows a God Mode label under each slot whose save has it on; read with
+-- every slot, the labels named no slot.
+local function god_mode(index)
+    local saved, on, label = native.save_slot(index)
+    if not saved or label == nil or label == "" then
+        return nil
+    end
+    return message.t("menu.slot_setting", { name = message.raw(label), value = message.t(on and "value.on" or "value.off") })
+end
 
 -- The control an event stands for.
 function menus.control(event)
@@ -193,7 +204,11 @@ function menus.control(event)
     local slot = SLOT_BUTTONS[event.name]
     if slot and event.index > 0 then
         local number = message.t(slot.key, { number = event.index })
-        label = slot.text and event.label ~= "" and message.join("list", number, message.raw(event.label)) or number
+        if slot.text and event.label ~= "" then
+            label = message.join("list", number, message.raw(event.label), god_mode(event.index))
+        else
+            label = number
+        end
         return controls.make("button", { label = label })
     end
     if event.kind == "remap" then
@@ -243,7 +258,12 @@ end
 local FOCUS_TEXTS = {
     DescriptionBox = true, -- the focused option's description
     LastSaveTimeHint = true, -- under the pause menu's Quit
-    EasyModeLabel = true, -- a save slot's God Mode mark
+}
+
+-- Text boxes read with the control they belong to rather than as the
+-- screen's text.
+local CONTROL_TEXTS = {
+    EasyModeLabel = true, -- a save slot's God Mode (god_mode)
 }
 
 -- The focused screen's texts by position, as { name, text } with the text
@@ -256,7 +276,9 @@ local function screen_texts()
     local list = {}
     for line in source:gmatch("[^\n]+") do
         local name, text = line:match("^([^\t]*)\t[^\t]*\t(.*)$")
-        list[#list + 1] = { name = name or "", text = message.raw(text or ""):resolve() }
+        if not CONTROL_TEXTS[name] then
+            list[#list + 1] = { name = name or "", text = message.raw(text or ""):resolve() }
+        end
     end
     return list
 end
