@@ -89,6 +89,9 @@ local function game()
         gamepad_glyphs = function()
             return sim.gamepad == true
         end,
+        gamepad_type = function()
+            return sim.gamepad_type
+        end,
         game_text = function()
             return nil
         end,

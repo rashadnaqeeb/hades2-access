@@ -41,7 +41,8 @@ The split between the loader and a reloadable core has not run on Windows.
 
 The core reads the game's controls from `sgg::Controls::Scheme` (`native/core/src/controls.rs`) and calls `Controls::IsUsingGamepadGlyphs`; a key binding row (`RemappableButtonComponent`) names its control at + 0x5c0. The table's layout, the control's name, keys, mouse and gamepad fields (+ 0x70, + 0xa0, + 0xd8, + 0xd0, + 0xa) and the row's fields were confirmed in the Windows build's disassembly (2026-10-02); the glyph code at + 0x58 was seen only in the Mac build.
 
-- Real machine: run `scripts/dev.sh eval 'return Hades2AccessNative.controls()'` and check every control has a glyph code ("{I}") and its keys; open the Controls page and check rows read their action and binding, and rebinding reads the prompt and the new key; check Auto-Fire's help names its key.
+- The core opens the game's `SDL2.dll` beside `Hades2.exe` for `SDL_GameControllerTypeForIndex` (on the Mac it is found among the loaded images).
+- Real machine: with a controller connected, check `scripts/dev.sh eval 'return Hades2AccessNative.gamepad_type()'` gives its SDL type (2 for an Xbox One or Series pad); run `scripts/dev.sh eval 'return Hades2AccessNative.controls()'` and check every control has a glyph code ("{I}") and its keys; open the Controls page and check rows read their action and binding, and rebinding reads the prompt and the new key; check Auto-Fire's help names its key.
 
 ## Save slots
 

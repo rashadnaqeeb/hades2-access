@@ -8,8 +8,12 @@
 -- - key.<name>, by the engine's key name (KEYS below); a key with no entry
 --   is spoken as its name ("Q", "F5"), and a platform's own word comes
 --   first (key.LeftAlt.macos: "Left Option").
--- - mouse.<id> and pad.<id>, by the engine's mouse and gamepad button ids.
---   Gamepad buttons are named as on an Xbox controller.
+-- - mouse.<id> and pad.<id>, by the engine's mouse and gamepad button ids;
+--   a controller family's own word comes first (pad.playstation.50:
+--   "Cross"). The family is the set of pictures the game draws
+--   (Controls::GetPlatformGraphic): the Button Labels setting (Type A
+--   Xbox, Type B PlayStation, Type C Switch) or, on Auto, the connected
+--   controller's type (native gamepad_type, SDL's numbering).
 --
 -- What the game draws for a control, and so what a glyph speaks: with
 -- gamepad glyphs, the gamepad button; otherwise the mouse button when the
@@ -123,8 +127,36 @@ function controls.mouse_name(id)
     return locale.find("input", "mouse." .. id)
 end
 
+-- The controller pictures each Button Labels choice draws.
+local STYLES = {
+    ControlsStyle_TypeA = "xbox",
+    ControlsStyle_TypeB = "playstation",
+    ControlsStyle_TypeC = "switch",
+}
+
+-- SDL_GameControllerType values and the pictures the game draws on Auto.
+local SDL_TYPES = {
+    [1] = "xbox360",
+    [3] = "playstation", [4] = "playstation", [7] = "playstation",
+    [5] = "switch", [11] = "switch", [12] = "switch", [13] = "switch",
+}
+
+-- The controller family whose pictures the game draws.
+function controls.family()
+    local get = rawget(_G, "GetConfigOptionValue")
+    local ok, style = false, nil
+    if get then
+        ok, style = pcall(get, { Name = "ControlsStyle" })
+    end
+    local fixed = ok and STYLES[style]
+    if fixed then
+        return fixed
+    end
+    return SDL_TYPES[native.gamepad_type() or 0] or "xbox"
+end
+
 function controls.pad_name(id)
-    return locale.find("input", "pad." .. id)
+    return locale.find("input", "pad." .. controls.family() .. "." .. id) or locale.find("input", "pad." .. id)
 end
 
 -- Words for what the game shows for a control, or nil when it is unbound.

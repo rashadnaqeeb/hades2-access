@@ -290,3 +290,23 @@ test("text about the focused item follows it, the screen's own text comes first"
     eq(sim.spoken, { "! Paused, Quit, button, progress saved 27 minutes ago." })
 end)
 
+test("controller buttons are named as the pictures the game draws", function()
+    local sim = setup()
+    sim.gamepad = true
+    sim.controls = "Use\t{I}\t69\t\t50\t\nStart\t{ST}\t0\t\t44\t\n"
+    sim.config.ControlsStyle = "ControlsStyle_Auto"
+    sim.gamepad_type = 2
+    focus(sim, "button", "HelpButton", "", "Press {I} or {ST}", "", "", "")
+    eq(sim.spoken, { "! Press A or Menu, button" })
+    sim.gamepad_type = 7
+    focus(sim, "button", "HelpButton", "", "Press {I} or {ST}", "", "", "")
+    eq(sim.spoken, { "! Press Cross or Options, button" })
+    sim.config.ControlsStyle = "ControlsStyle_TypeC"
+    focus(sim, "button", "HelpButton", "", "Press {I} or {ST}", "", "", "")
+    eq(sim.spoken, { "! Press A or Plus, button" })
+    sim.config.ControlsStyle = "ControlsStyle_Auto"
+    sim.gamepad_type = 1
+    focus(sim, "button", "HelpButton", "", "Press {I} or {ST}", "", "", "")
+    eq(sim.spoken, { "! Press A or Start, button" })
+end)
+

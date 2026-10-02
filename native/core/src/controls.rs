@@ -20,6 +20,10 @@
 //!
 //! `KeyMappingScreen::mControlToRemap` is the control waiting for a new
 //! binding, while the key mapping screen asks for one.
+//!
+//! Which controller's pictures the game draws depends on its Button Labels
+//! setting and, on Auto, on the controller's model; SDL's type for the
+//! connected controller ([`gamepad_type`]) stands in for the model.
 
 use std::sync::OnceLock;
 
@@ -57,6 +61,41 @@ struct Globals {
     scheme: usize,
     control_to_remap: Option<usize>,
     is_using_gamepad_glyphs: Option<extern "C" fn() -> bool>,
+    sdl: Option<Sdl>,
+}
+
+/// SDL's joystick functions, from the copy of SDL the game loaded.
+struct Sdl {
+    num_joysticks: extern "C" fn() -> i32,
+    is_game_controller: extern "C" fn(i32) -> i32,
+    type_for_index: extern "C" fn(i32) -> i32,
+}
+
+/// Finds SDL's functions in the game's own SDL.
+fn resolve_sdl() -> Option<Sdl> {
+    #[cfg(target_os = "macos")]
+    let find = |name: &std::ffi::CStr| symbols::find(name.to_str().ok()?);
+    // The game has already loaded its SDL2.dll; this finds that copy.
+    #[cfg(not(target_os = "macos"))]
+    let library = std::env::current_exe()
+        .map_err(|e| e.to_string())
+        .and_then(|exe| hades2access_common::dylib::Library::open(&exe.with_file_name("SDL2.dll")))
+        .ok()?;
+    #[cfg(not(target_os = "macos"))]
+    let find = |name: &std::ffi::CStr| library.symbol(name).map(|address| address as usize);
+    let num_joysticks = find(c"SDL_NumJoysticks")?;
+    let is_game_controller = find(c"SDL_IsGameController")?;
+    let type_for_index = find(c"SDL_GameControllerTypeForIndex")?;
+    // SAFETY: SDL's own functions, by their C signatures: int
+    // SDL_NumJoysticks(void), SDL_bool SDL_IsGameController(int),
+    // SDL_GameControllerType SDL_GameControllerTypeForIndex(int).
+    unsafe {
+        Some(Sdl {
+            num_joysticks: std::mem::transmute::<usize, extern "C" fn() -> i32>(num_joysticks),
+            is_game_controller: std::mem::transmute::<usize, extern "C" fn(i32) -> i32>(is_game_controller),
+            type_for_index: std::mem::transmute::<usize, extern "C" fn(i32) -> i32>(type_for_index),
+        })
+    }
 }
 
 static GLOBALS: OnceLock<Globals> = OnceLock::new();
@@ -72,7 +111,11 @@ pub fn resolve() {
     // which takes nothing and only reads settings.
     let is_using_gamepad_glyphs = symbols::find(names::IS_USING_GAMEPAD_GLYPHS)
         .map(|address| unsafe { std::mem::transmute::<usize, extern "C" fn() -> bool>(address) });
-    let _ = GLOBALS.set(Globals { scheme, control_to_remap, is_using_gamepad_glyphs });
+    let sdl = resolve_sdl();
+    if sdl.is_none() {
+        log::log("controls: SDL's controller functions were not found; the controller type is not read");
+    }
+    let _ = GLOBALS.set(Globals { scheme, control_to_remap, is_using_gamepad_glyphs, sdl });
 }
 
 /// The controls in the scheme, or none if it looks wrong.
@@ -148,6 +191,15 @@ pub fn describe() -> String {
 /// Whether the game draws gamepad buttons rather than keys for controls.
 pub fn gamepad_glyphs() -> Option<bool> {
     GLOBALS.get()?.is_using_gamepad_glyphs.map(|is_using| is_using())
+}
+
+/// The type of the first connected game controller, as SDL names it
+/// (`SDL_GameControllerType`: 1 Xbox 360, 2 Xbox One, 3 PS3, 4 PS4, 5 Switch
+/// Pro, 7 PS5...), or None when there is none.
+pub fn gamepad_type() -> Option<i32> {
+    let sdl = GLOBALS.get()?.sdl.as_ref()?;
+    let count = (sdl.num_joysticks)();
+    (0..count.clamp(0, 16)).find(|&i| (sdl.is_game_controller)(i) != 0).map(|i| (sdl.type_for_index)(i))
 }
 
 fn field(text: &str) -> String {

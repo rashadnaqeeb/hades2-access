@@ -54,6 +54,7 @@ const FUNCTIONS: &[(&CStr, lua::CFunction)] = &[
     (c"menu_texts", menu_texts),
     (c"menu_refocus", menu_refocus),
     (c"gamepad_glyphs", gamepad_glyphs),
+    (c"gamepad_type", gamepad_type),
 ];
 
 /// Whether the table is in place in the current environment, as far as the
@@ -399,6 +400,18 @@ unsafe extern "C" fn menu_texts(state: *mut c_void) -> c_int {
 unsafe extern "C" fn menu_refocus(state: *mut c_void) -> c_int {
     with_args(state, |args| {
         args.push_boolean(menus::refocus());
+        1
+    })
+}
+
+/// `gamepad_type()`: SDL's type number for the first connected game
+/// controller, or nil when there is none (see `controls::gamepad_type`).
+unsafe extern "C" fn gamepad_type(state: *mut c_void) -> c_int {
+    with_args(state, |args| {
+        match controls::gamepad_type() {
+            Some(kind) => args.push_number(f64::from(kind)),
+            None => args.push_nil(),
+        }
         1
     })
 }
