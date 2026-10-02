@@ -27,6 +27,7 @@
 local fallback = require("mod.ui.screens.fallback")
 local game = require("mod.ui.game")
 local log = require("core.log")
+local menus = require("mod.ui.menus")
 local navigator = require("core.graph.navigator")
 local presentation = require("mod.ui.presentation")
 local speech = require("mod.speech")
@@ -165,10 +166,13 @@ function screens.tick()
     nav:tick(frame)
 end
 
--- The input categories live now, most specific first.
+-- The input categories live now, most specific first: the Lua screen's
+-- keys while one has the cursor, the C++ menus' while one of those is up.
 function screens.categories()
     if focused_key then
         return { "ui", "global" }
+    elseif menus.active() then
+        return { "menu", "global" }
     end
     return { "global" }
 end
@@ -189,7 +193,6 @@ function screens.load(input)
     introduced = {}
     broken = {}
     focused_key = nil
-    presentation.load()
     nav = navigator.new(presentation.navigator_hooks())
     -- The arrows, the game's own W, A, S and D, the d-pad and the left
     -- stick; Enter, Space and the controller's bottom face button.
@@ -202,6 +205,10 @@ function screens.load(input)
     end
     action(input, "ui.activate", { "Return", "Space", "PadSouth" }, function()
         nav:invoke("activate")
+    end)
+    -- Backspace goes back, as Escape does in the game.
+    action(input, "ui.back", { "Backspace" }, function()
+        input.press_key("Escape")
     end)
     input.set_categories(screens.categories)
     for _, file in ipairs(ADAPTERS) do

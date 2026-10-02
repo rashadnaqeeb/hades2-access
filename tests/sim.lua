@@ -32,6 +32,8 @@ local function game()
     end
     G._G = G
     G.io, G.os, G.package, G.require = nil, nil, nil, nil
+    -- A save is loaded (at the main menu, GameState is nil).
+    G.GameState = {}
     G.GetLanguage = function()
         return "en"
     end

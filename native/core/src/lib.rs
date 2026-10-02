@@ -48,7 +48,10 @@ static API: CoreApi = CoreApi {
     key_held_override,
     filter_button,
     filter_axis,
+    filter_mouse,
     menu_selected,
+    menu_editing,
+    menu_input,
     request,
     free_reply,
 };
@@ -73,6 +76,7 @@ pub unsafe extern "C" fn hades2access_core_start(host: *const HostApi) -> *const
     speech::start();
     symbols::resolve_lua();
     symbols::resolve_audio();
+    menus::resolve();
     gametext::start();
     log::log("core started");
     &API
@@ -122,10 +126,30 @@ unsafe extern "C" fn filter_axis(axis: i32, value: i16) -> i16 {
     input::filter_axis(axis, value)
 }
 
+unsafe extern "C" fn filter_mouse(x: *mut i32, y: *mut i32, buttons: u32) -> u32 {
+    // SAFETY: the loader passes its own live locals.
+    let (Some(x), Some(y)) = (unsafe { x.as_mut() }, unsafe { y.as_mut() }) else { return buttons };
+    let (new_x, new_y, buttons) = input::filter_mouse(*x, *y, buttons);
+    (*x, *y) = (new_x, new_y);
+    buttons
+}
+
 unsafe extern "C" fn menu_selected(component: *const c_void, is_button: bool) {
     // SAFETY: the loader calls this inside the game's handler with a live
     // component of the hooked classes.
     unsafe { menus::on_selected(component.cast(), is_button) };
+}
+
+unsafe extern "C" fn menu_editing(component: *const c_void, editing: bool) {
+    // SAFETY: the loader calls this inside the game's handler with a live
+    // slider or number box.
+    unsafe { menus::on_editing(component.cast(), editing) };
+}
+
+unsafe extern "C" fn menu_input(component: *const c_void) {
+    // SAFETY: the loader calls this inside the game's handler with a live
+    // slider or number box.
+    unsafe { menus::on_input(component.cast()) };
 }
 
 unsafe extern "C" fn request(method: Str, path: Str, body: Str) -> Reply {

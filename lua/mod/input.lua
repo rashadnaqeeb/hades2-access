@@ -100,6 +100,17 @@ function input.tick()
     end
 end
 
+-- Presses a key for the game, by name (core.keys), as a short tap: how the
+-- mod gives the game a key it already knows for one the player pressed.
+local TAP_MS = 50
+
+function input.press_key(name)
+    local code = keymap.code(name)
+    if code then
+        native.press_key(code, TAP_MS)
+    end
+end
+
 -- Performs an action by id, as its key would (the dev server's POST /input).
 function input.fire(id)
     local action = registry and registry:get(id)

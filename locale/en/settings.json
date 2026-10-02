@@ -5,5 +5,9 @@
   "keys.ui.down": "Move down",
   "keys.ui.left": "Move left, or decrease",
   "keys.ui.right": "Move right, or increase",
-  "keys.ui.activate": "Activate"
+  "keys.ui.activate": "Activate",
+  "keys.ui.back": "Go back",
+  "keys.menu.back": "Go back in the game's menus",
+  "keys.menu.left": "Move left, or change a choice, in the game's menus",
+  "keys.menu.right": "Move right, or change a choice, in the game's menus"
 }

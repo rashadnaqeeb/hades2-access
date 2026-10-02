@@ -13,6 +13,7 @@
   "state.locked": "locked",
   "value.on": "on",
   "value.off": "off",
+  "value.percent": "{value}%",
   "item.keyword": "{name}: {definition}",
   "state.owned": "owned",
   "item.with": "with {names}"

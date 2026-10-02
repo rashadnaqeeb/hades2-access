@@ -59,12 +59,13 @@ fn hook<F: Copy>(dll: &str, function: &str, replacement: usize, original: &OnceL
     }
 }
 
-/// Reports a message the game removed from its queue to the core. Returns
-/// true if it must be dropped.
-pub fn report_message(msg: &Msg) -> bool {
+/// Reports a message the game removed from its queue to the core, which
+/// may rewrite it. Returns true if it must be dropped.
+pub fn report_message(msg: &mut Msg) -> bool {
     let action = match msg.message {
         win::WM_KEYDOWN | win::WM_SYSKEYDOWN => key_action::DOWN,
         win::WM_KEYUP | win::WM_SYSKEYUP => key_action::UP,
+        win::WM_MOUSEMOVE..=win::WM_MOUSELAST => return filter_mouse_message(msg),
         _ => return false,
     };
     if !msg.hwnd.is_null() {
@@ -73,6 +74,28 @@ pub fn report_message(msg: &Msg) -> bool {
     // Bit 30 of a key down's lParam: the key was already down, so a repeat.
     let repeat = action == key_action::DOWN && msg.lparam & (1 << 30) != 0;
     host::key_event(msg.wparam as u16, action, held_modifiers(), repeat, false)
+}
+
+/// The mouse as the game reads it: from its mouse messages
+/// (`sgg::HandleMessageMouse`, which takes the position from a move's
+/// lParam), not from SDL as on the Mac. The core filters it the same way: a
+/// move's position is rewritten, and a button or wheel message is dropped
+/// when the core lets no button through. Returns true to drop the message.
+fn filter_mouse_message(msg: &mut Msg) -> bool {
+    // The position is two signed 16-bit words of lParam.
+    let x = i32::from(msg.lparam as u16 as i16);
+    let y = i32::from((msg.lparam >> 16) as u16 as i16);
+    if msg.message == win::WM_MOUSEMOVE {
+        let pressed = u32::from(msg.wparam & win::MK_BUTTONS != 0);
+        let (x, y, buttons) = host::filter_mouse(x, y, pressed);
+        msg.lparam = ((x as u16 as u32) | (u32::from(y as u16) << 16)) as isize;
+        if buttons == 0 {
+            msg.wparam &= !win::MK_BUTTONS;
+        }
+        return false;
+    }
+    let (_, _, buttons) = host::filter_mouse(x, y, 1);
+    buttons == 0
 }
 
 /// The modifiers held as the message is handled, from the real key state

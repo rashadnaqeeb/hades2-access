@@ -222,6 +222,21 @@ pub fn filter_button(button: i32, pressed: bool) -> bool {
     pressed && !swallowed
 }
 
+/// Where the game is told the mouse is while it ignores the mouse: far off
+/// its window, over nothing.
+const MOUSE_AWAY: i32 = -10_000;
+
+/// Filters the mouse the game reads each frame. The game selects whatever
+/// the mouse is over, even when the player never touches it: the pointer
+/// sits wherever the system left it, over a menu as it opens or after a
+/// switch back to the game. The mod's players do not use the mouse, so the
+/// game is told it is away and unpressed. (To become a setting for a
+/// sighted helper.) The macOS loader filters the game's `SDL_GetMouseState`
+/// through here, the Windows loader its mouse messages.
+pub fn filter_mouse(_x: i32, _y: i32, _buttons: u32) -> (i32, i32, u32) {
+    (MOUSE_AWAY, MOUSE_AWAY, 0)
+}
+
 /// Filters a gamepad axis read by the game: a swallowed axis reads as
 /// centered. Each time an axis is pushed into or let out of a direction, an
 /// event is queued for Lua: `axis <axis> <-|+> <down|up>`, so a stick

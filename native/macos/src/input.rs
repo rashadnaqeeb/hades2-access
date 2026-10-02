@@ -8,7 +8,8 @@
 //!
 //! Gamepad: the engine polls `SDL_GameControllerGetButton` and `GetAxis`,
 //! imported from SDL2, so dyld interposing filters what it reads without
-//! changing code.
+//! changing code. The mouse the same way: `SDL_GetMouseState`, read once a
+//! frame.
 
 use std::ffi::{CStr, c_void};
 use std::sync::OnceLock;
@@ -202,6 +203,7 @@ unsafe impl Sync for Interpose {}
 unsafe extern "C" {
     fn SDL_GameControllerGetButton(controller: *mut c_void, button: i32) -> u8;
     fn SDL_GameControllerGetAxis(controller: *mut c_void, axis: i32) -> i16;
+    fn SDL_GetMouseState(x: *mut i32, y: *mut i32) -> u32;
 }
 
 #[used]
@@ -217,6 +219,32 @@ static INTERPOSE_GET_AXIS: Interpose = Interpose {
     replacement: get_axis as *const c_void,
     original: SDL_GameControllerGetAxis as *const c_void,
 };
+
+#[used]
+#[unsafe(link_section = "__DATA,__interpose")]
+static INTERPOSE_GET_MOUSE_STATE: Interpose = Interpose {
+    replacement: get_mouse_state as *const c_void,
+    original: SDL_GetMouseState as *const c_void,
+};
+
+/// The mouse as the game reads it each frame (`sgg::App::Update`), filtered
+/// by the core.
+extern "C" fn get_mouse_state(x: *mut i32, y: *mut i32) -> u32 {
+    let (mut real_x, mut real_y) = (0, 0);
+    // SAFETY: forwards to the real function with live locals.
+    let buttons = unsafe { SDL_GetMouseState(&mut real_x, &mut real_y) };
+    let (new_x, new_y, buttons) = host::filter_mouse(real_x, real_y, buttons);
+    // SAFETY: the game's out pointers, each null or writable.
+    unsafe {
+        if let Some(x) = x.as_mut() {
+            *x = new_x;
+        }
+        if let Some(y) = y.as_mut() {
+            *y = new_y;
+        }
+    }
+    buttons
+}
 
 extern "C" fn get_button(controller: *mut c_void, button: i32) -> u8 {
     // SAFETY: forwards the game's own arguments to the real function; calls

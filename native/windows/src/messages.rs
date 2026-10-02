@@ -117,7 +117,7 @@ unsafe extern "system" fn peek_message(msg: *mut Msg, window: Hwnd, first: u32, 
     if filtering {
         for _ in 0..MAX_SWALLOWED_PER_CALL {
             // SAFETY: PeekMessageA filled the MSG when it returned nonzero.
-            if result == 0 || !input::report_message(unsafe { &*msg }) {
+            if result == 0 || !input::report_message(unsafe { &mut *msg }) {
                 break;
             }
             // SAFETY: as above.

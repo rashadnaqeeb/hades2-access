@@ -30,6 +30,12 @@ pub const WM_KEYDOWN: u32 = 0x100;
 pub const WM_KEYUP: u32 = 0x101;
 pub const WM_SYSKEYDOWN: u32 = 0x104;
 pub const WM_SYSKEYUP: u32 = 0x105;
+pub const WM_MOUSEMOVE: u32 = 0x200;
+/// The last mouse message the game reads (`WM_MOUSEHWHEEL`).
+pub const WM_MOUSELAST: u32 = 0x20e;
+/// The mouse buttons in a mouse message's wParam (`MK_LBUTTON`,
+/// `MK_RBUTTON`, `MK_MBUTTON`, `MK_XBUTTON1`, `MK_XBUTTON2`).
+pub const MK_BUTTONS: usize = 0x1 | 0x2 | 0x10 | 0x20 | 0x40;
 pub const PAGE_READWRITE: u32 = 0x04;
 pub const MAPVK_VK_TO_VSC: u32 = 0;
 pub const VK_SHIFT: i32 = 0x10;

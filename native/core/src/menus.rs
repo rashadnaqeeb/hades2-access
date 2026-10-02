@@ -1,14 +1,23 @@
 //! The engine's C++ menus (main menu, pause, settings): focus events for
 //! the Lua mod.
 //!
-//! The loader's virtual table hook reports each focus move on a C++ menu
-//! component, inside the game's `OnSelected`; the component's fields are
+//! The loader's virtual table hooks report each focus move on a C++ menu
+//! component, inside the game's `OnSelected`, and each slider or number box
+//! entering or leaving its edit mode (`OnFocusOn`, `OnFocusOff`: select
+//! turns it on, and only then do left and right change the value) and
+//! handling input (`HandleInput`, where its value changes, so the value it
+//! shows is reported as it changes); the component's fields are
 //! read here and queued as an event, and the Lua module drains the queue
 //! each frame ([`take_events`]) and decides what to speak. A settings
 //! control names the config option it edits, whose value Lua reads live
 //! through the game's `GetConfigOptionValue`.
 //!
-//! Field offsets, the same on both platforms (game version 1.143476):
+//! The component's class is told by its virtual table, resolved at start
+//! ([`resolve`]). Each class keeps its label and value in child text boxes
+//! at its own offsets; a child is read only if its virtual table is the
+//! text box's, so a wrong offset reads nothing rather than garbage.
+//!
+//! Field offsets (game version 1.143476):
 //! - `GUIComponent` + 0x90: the component's data name (`ToString`'s
 //!   "DataName").
 //! - `GUIComponent` + 0x4a0: the config option a settings control edits
@@ -16,31 +25,138 @@
 //!   `ConfigOptions::GetPropertyInfo`); empty elsewhere.
 //! - `GUIComponentButton` + 0x580: the button's `GUIComponentTextBox`, which
 //!   `SetText` and `HasText` forward to.
-//! - `GUIComponentTextBox` + 0x5a8: its text (`ToString`'s "Text").
+//! - `GUIComponentNumBox` + 0x5a8: its label text box (`SetDisplayName`);
+//!   + 0x5b0: its value text box (`SetNumberValue`).
+//! - `GUIComponentSlider` + 0x590 and + 0x598: its text boxes, the second
+//!   showing the value (`SetFraction`, from `HandleInput`).
+//! - `GUIComponentDropdown` + 0x578 and + 0x580: its text boxes.
+//! - `GUIComponentTextBox` + 0x5a8: its text (`ToString`'s "Text"); + 0x5c0:
+//!   the text id it was given (`GUIComponentNumBox::SetDisplayName` stores
+//!   the id there before setting the translated text).
+//!
+//! All were found in the Mac binary and confirmed in the Windows one, the
+//! child text boxes by reading the same functions in its disassembly; the
+//! child text boxes have been seen working only on the Mac so far.
 
 use std::collections::VecDeque;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
 use hades2access_common::log;
 
+use crate::symbols;
+
 const COMPONENT_DATA_NAME: usize = 0x90;
 const COMPONENT_OPTION: usize = 0x4a0;
-const BUTTON_TEXT_BOX: usize = 0x580;
 const TEXT_BOX_TEXT: usize = 0x5a8;
+const TEXT_BOX_TEXT_ID: usize = 0x5c0;
 
 /// Events kept for Lua between drains; older ones are dropped.
 const MAX_EVENTS: usize = 64;
 
+/// What kind of control a component is, as Lua is told.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Kind {
+    Button,
+    Slider,
+    NumBox,
+    Dropdown,
+    Remap,
+    Other,
+}
+
+impl Kind {
+    fn name(self) -> &'static str {
+        match self {
+            Kind::Button => "button",
+            Kind::Slider => "slider",
+            Kind::NumBox => "numbox",
+            Kind::Dropdown => "dropdown",
+            Kind::Remap => "remap",
+            Kind::Other => "other",
+        }
+    }
+
+    /// The offsets of the text boxes holding the label and the value.
+    fn text_boxes(self) -> (Option<usize>, Option<usize>) {
+        match self {
+            Kind::Button => (Some(0x580), None),
+            Kind::NumBox => (Some(0x5a8), Some(0x5b0)),
+            Kind::Slider => (Some(0x590), Some(0x598)),
+            Kind::Dropdown => (Some(0x578), Some(0x580)),
+            Kind::Remap | Kind::Other => (None, None),
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod names {
+    pub const BUTTON: &str = "__ZTVN3sgg18GUIComponentButtonE";
+    pub const SLIDER: &str = "__ZTVN3sgg18GUIComponentSliderE";
+    pub const NUM_BOX: &str = "__ZTVN3sgg18GUIComponentNumBoxE";
+    pub const DROPDOWN: &str = "__ZTVN3sgg20GUIComponentDropdownE";
+    pub const REMAP: &str = "__ZTVN3sgg16KeyMappingScreen25RemappableButtonComponentE";
+    pub const TEXT_BOX: &str = "__ZTVN3sgg19GUIComponentTextBoxE";
+    /// An Itanium table symbol starts with the offset to top and the type
+    /// info; objects point just past them.
+    pub const ADDRESS_POINT: usize = 2 * size_of::<usize>();
+}
+
+#[cfg(not(target_os = "macos"))]
+mod names {
+    pub const BUTTON: &str = "??_7GUIComponentButton@sgg@@6B@";
+    pub const SLIDER: &str = "??_7GUIComponentSlider@sgg@@6B@";
+    pub const NUM_BOX: &str = "??_7GUIComponentNumBox@sgg@@6B@";
+    pub const DROPDOWN: &str = "??_7GUIComponentDropdown@sgg@@6B@";
+    pub const REMAP: &str = "??_7RemappableButtonComponent@KeyMappingScreen@sgg@@6B@";
+    pub const TEXT_BOX: &str = "??_7GUIComponentTextBox@sgg@@6B@";
+    /// An MSVC table symbol is the address objects point at.
+    pub const ADDRESS_POINT: usize = 0;
+}
+
+/// The virtual table address points of the component classes.
+struct Tables {
+    kinds: Vec<(usize, Kind)>,
+    text_box: Option<usize>,
+}
+
+static TABLES: OnceLock<Tables> = OnceLock::new();
+
+/// Resolves the component classes' virtual tables. Main thread, at start.
+pub fn resolve() {
+    let table = |name: &str| symbols::find(name).map(|address| address + names::ADDRESS_POINT);
+    let mut kinds = Vec::new();
+    for (name, kind) in [
+        (names::BUTTON, Kind::Button),
+        (names::SLIDER, Kind::Slider),
+        (names::NUM_BOX, Kind::NumBox),
+        (names::DROPDOWN, Kind::Dropdown),
+        (names::REMAP, Kind::Remap),
+    ] {
+        match table(name) {
+            Some(address) => kinds.push((address, kind)),
+            None => log::log(&format!("menus: {name} not found")),
+        }
+    }
+    let text_box = table(names::TEXT_BOX);
+    if text_box.is_none() {
+        log::log("menus: the text box table was not found; menu text is not read");
+    }
+    let _ = TABLES.set(Tables { kinds, text_box });
+}
+
 /// What a focused menu component holds.
 #[derive(Debug)]
 struct Focus {
+    kind: Kind,
     /// The component's data name, such as `PlayGameButton`.
     name: String,
-    /// The text it shows, for buttons.
-    text: String,
     /// The config option it edits, for settings controls.
     option: String,
-    is_button: bool,
+    /// The label it shows, and the text id that label came from.
+    label: String,
+    label_id: String,
+    /// The value it shows, for sliders and choices.
+    value: String,
 }
 
 static EVENTS: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
@@ -52,28 +168,97 @@ static EVENTS: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
 /// (with a text box) if `is_button`.
 pub unsafe fn on_selected(component: *const u8, is_button: bool) {
     // SAFETY: as the caller guarantees.
+    unsafe { report("focus", component, is_button) };
+}
+
+/// Called by the loader's hook when a slider or number box enters or leaves
+/// its edit mode.
+///
+/// # Safety
+/// `component` must be a live slider or number box.
+pub unsafe fn on_editing(component: *const u8, editing: bool) {
+    // SAFETY: as the caller guarantees.
+    unsafe { report(if editing { "edit" } else { "done" }, component, false) };
+}
+
+/// The component that last gained focus (or entered edit mode) and the
+/// value it showed. Its address is only compared, never followed: the
+/// component may be gone.
+static SHOWN: Mutex<(usize, String)> = Mutex::new((0, String::new()));
+
+/// Called by the loader's hook each frame a slider or number box handles
+/// input. The game runs every control's input on the screen each frame, not
+/// only the focused one's, so only the focused control is read: a `value`
+/// event is queued when the value it shows changed.
+///
+/// # Safety
+/// `component` must be a live slider or number box.
+pub unsafe fn on_input(component: *const u8) {
+    let focused = SHOWN.lock().is_ok_and(|shown| shown.0 == component as usize);
+    if !focused {
+        return;
+    }
+    // SAFETY: as the caller guarantees.
+    let value = unsafe {
+        let (_, value_box) = kind_of(component, false).text_boxes();
+        value_box
+            .and_then(|offset| text_box(component, offset))
+            .map(|text_box| read_string(text_box.add(TEXT_BOX_TEXT)))
+    };
+    let Some(value) = value else { return };
+    let changed = SHOWN.lock().is_ok_and(|shown| shown.1 != value);
+    if changed {
+        // SAFETY: as the caller guarantees.
+        unsafe { report("value", component, false) };
+    }
+}
+
+/// Queues an event describing the component.
+///
+/// # Safety
+/// As for [`on_selected`].
+unsafe fn report(event: &str, component: *const u8, is_button: bool) {
+    // SAFETY: as the caller guarantees.
     let focus = unsafe { describe(component, is_button) };
-    log::log(&format!("menu focus: {:?} text {:?} option {:?}", focus.name, focus.text, focus.option));
-    let event = format!(
-        "focus\t{}\t{}\t{}\t{}",
-        field(&focus.name),
-        field(&focus.text),
-        field(&focus.option),
-        u8::from(focus.is_button)
-    );
+    if let Ok(mut shown) = SHOWN.lock() {
+        // Every event is about the focused control.
+        *shown = (component as usize, focus.value.clone());
+    }
+    log::log(&format!(
+        "menu {event}: {} {:?} option {:?} label {:?} ({:?}) value {:?}",
+        focus.kind.name(),
+        focus.name,
+        focus.option,
+        focus.label,
+        focus.label_id,
+        focus.value
+    ));
+    let line = [
+        event,
+        focus.kind.name(),
+        &field(&focus.name),
+        &field(&focus.option),
+        &field(&focus.label),
+        &field(&focus.label_id),
+        &field(&focus.value),
+    ]
+    .join("\t");
     if let Ok(mut events) = EVENTS.lock() {
         if events.len() == MAX_EVENTS {
             events.pop_front();
         }
-        events.push_back(event);
+        events.push_back(line);
     }
 }
 
 /// Menu events since the last call, oldest first, one per line, fields
-/// separated by tabs:
-/// `focus<TAB><data name><TAB><text><TAB><config option><TAB><button 1|0>`.
-/// Any field but the first and last may be empty. Tabs and line breaks in
-/// the fields are replaced with spaces.
+/// separated by tabs: the event (`focus` when a component gains focus,
+/// `edit` and `done` when a slider or number box enters and leaves its edit
+/// mode, `value` when the value it shows changed), the kind (`button`, `slider`, `numbox`,
+/// `dropdown`, `remap` or `other`), the data name, the config option, the
+/// label, the label's text id, the value shown. Any field after the kind
+/// may be empty. Tabs and line breaks in the fields are replaced with
+/// spaces.
 pub fn take_events() -> String {
     let Ok(mut events) = EVENTS.lock() else { return String::new() };
     let mut text = String::new();
@@ -89,20 +274,57 @@ fn field(text: &str) -> String {
     text.replace(['\t', '\n', '\r'], " ")
 }
 
+/// The component's kind, from its virtual table.
+///
+/// # Safety
+/// `component` must be a live component.
+unsafe fn kind_of(component: *const u8, is_button: bool) -> Kind {
+    // SAFETY: a live component's first word is its virtual table pointer.
+    let table = unsafe { component.cast::<usize>().read() };
+    let known = TABLES.get().and_then(|tables| tables.kinds.iter().find(|(address, _)| *address == table));
+    match known {
+        Some((_, kind)) => *kind,
+        None if is_button => Kind::Button,
+        None => Kind::Other,
+    }
+}
+
+/// The text box at `offset` in a component, if that field holds one.
+///
+/// # Safety
+/// `component` must be a live component of a class with a pointer field at
+/// `offset`.
+unsafe fn text_box(component: *const u8, offset: usize) -> Option<*const u8> {
+    let expected = TABLES.get()?.text_box?;
+    // SAFETY: as the caller guarantees.
+    let child = unsafe { component.add(offset).cast::<*const u8>().read() };
+    if child.is_null() || !(child as usize).is_multiple_of(align_of::<usize>()) {
+        return None;
+    }
+    // SAFETY: a non-null, aligned child component pointer; its first word
+    // is its virtual table pointer.
+    let table = unsafe { child.cast::<usize>().read() };
+    (table == expected).then_some(child)
+}
+
 unsafe fn describe(component: *const u8, is_button: bool) -> Focus {
-    // SAFETY: offsets within a live component of the hooked class.
+    // SAFETY: offsets within a live component of the hooked classes, and of
+    // the text boxes it holds.
     unsafe {
-        let text = if is_button {
-            let text_box = component.add(BUTTON_TEXT_BOX).cast::<*const u8>().read();
-            if text_box.is_null() { String::new() } else { read_string(text_box.add(TEXT_BOX_TEXT)) }
-        } else {
-            String::new()
+        let kind = kind_of(component, is_button);
+        let (label_box, value_box) = kind.text_boxes();
+        let label_box = label_box.and_then(|offset| text_box(component, offset));
+        let value_box = value_box.and_then(|offset| text_box(component, offset));
+        let read = |text_box: Option<*const u8>, offset: usize| {
+            text_box.map(|text_box| read_string(text_box.add(offset))).unwrap_or_default()
         };
         Focus {
+            kind,
             name: read_string(component.add(COMPONENT_DATA_NAME)),
-            text,
             option: read_string(component.add(COMPONENT_OPTION)),
-            is_button,
+            label: read(label_box, TEXT_BOX_TEXT),
+            label_id: read(label_box, TEXT_BOX_TEXT_ID),
+            value: read(value_box, TEXT_BOX_TEXT),
         }
     }
 }

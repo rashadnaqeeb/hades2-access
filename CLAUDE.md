@@ -85,7 +85,9 @@ History, spike results, the framework plan and the reasons behind decisions are 
 ### Windows
 
 - Setup: Rust with `x86_64-pc-windows-msvc` and the VS build tools; linking uses `rust-lld` from `native/.cargo/config.toml` (cargo must run inside `native/`). `prism.dll` 0.18.1+ in the install directory or `PRISM_DLL` in `.env`.
-- `scripts/windows/deploy.sh` from Git Bash; safe while the game runs. Launch from Steam with no options. The hot-reload split has not run on Windows yet.
+- `scripts/windows/deploy.sh` from Git Bash; safe while the game runs. Launch from Steam with no options.
+- Work done on the Mac that Windows still needs, and whether the VM or a real Windows machine can do each part, is in `docs/windows-todo.md`; add to it whenever a change is Mac-only or untested on Windows.
+- The Windows build can be read from the Mac: `objdump` disassembles `recon/out/windows/Hades2.exe`, with function addresses from `hades2_publics.txt` (section 1 starts at 0x140001000).
 - `scripts/windows/backup-saves.sh` backs up the save folder, with the game closed.
 
 ### Both

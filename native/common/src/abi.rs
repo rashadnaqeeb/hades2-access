@@ -12,7 +12,7 @@
 
 use std::ffi::{CStr, c_void};
 
-pub const ABI_VERSION: u32 = 1;
+pub const ABI_VERSION: u32 = 4;
 
 /// `extern "C" fn() -> u32`: the interface version the core was built for.
 pub const CORE_ABI: &CStr = c"hades2access_core_abi";
@@ -122,9 +122,21 @@ pub struct CoreApi {
     pub filter_button: unsafe extern "C" fn(button: i32, pressed: bool) -> bool,
     /// A gamepad axis as the game reads it; returns what it must see.
     pub filter_axis: unsafe extern "C" fn(axis: i32, value: i16) -> i16,
+    /// The mouse as the game reads it (`SDL_GetMouseState`: position in
+    /// points, button mask); rewrites the position and returns the buttons
+    /// the game must see.
+    pub filter_mouse: unsafe extern "C" fn(x: *mut i32, y: *mut i32, buttons: u32) -> u32,
     /// A C++ menu component gained focus. Called inside the game's handler,
     /// so the component is live for the call.
     pub menu_selected: unsafe extern "C" fn(component: *const c_void, is_button: bool),
+    /// A C++ menu slider or number box entered (`editing`) or left its edit
+    /// mode, in which left and right change its value. Called inside the
+    /// game's handler, so the component is live for the call.
+    pub menu_editing: unsafe extern "C" fn(component: *const c_void, editing: bool),
+    /// A C++ menu slider or number box handled input (every frame while it
+    /// is selected), so its value may have changed. Called inside the
+    /// game's handler, so the component is live for the call.
+    pub menu_input: unsafe extern "C" fn(component: *const c_void),
     /// A dev server request, on the request's own thread.
     pub request: unsafe extern "C" fn(method: Str, path: Str, body: Str) -> Reply,
     pub free_reply: unsafe extern "C" fn(reply: Reply),

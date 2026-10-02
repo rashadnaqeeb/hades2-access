@@ -1,0 +1,38 @@
+# Windows to-do
+
+Work done and tested on the Mac that Windows still needs. Each item says where it can be done:
+
+- VM: reading the Windows build. The game's `Hades2.exe` and its PDB dumps are copied into `recon/out/windows/`, and the Mac's `objdump` disassembles the executable, with function addresses from `hades2_publics.txt`; the Windows 11 VM (which has the game but cannot run it, with LLVM's tools in `C:\Program Files\LLVM\bin`) is needed only to make fresh dumps after a game update.
+- Real machine: a Windows PC that runs the game, to see a change work in play.
+
+Everything below is written, builds and lints for Windows, and has had its VM part done; what is left needs a real machine. One sitting can cover all of it.
+
+## Settings menu: labels and shown values
+
+The core reads each slider's, number box's and dropdown's label and shown value from its child text boxes (`native/core/src/menus.rs`). The offsets were confirmed in the Windows build's disassembly (2026-10-02) and the reads are on for Windows.
+
+- Real machine: open Options; check each kind of control reads its label and the value it shows (God Mode Limit as "80%", Reticle Speed as a percentage, Default Display as the display's name).
+
+## Settings menu: edit mode and value changes
+
+The loader replaces `OnFocusOn`, `OnFocusOff` and `HandleInput` in the `GUIComponentNumBox` and `GUIComponentSlider` virtual tables (`native/windows/src/menus.rs`, `install_editing`). In the Windows build each table holds each function once (entries 30, 34 and 35), and `HandleInput` takes the float in `xmm2` and returns its bool in `al`, as the hook expects.
+
+- Real machine: check the log says "edit hook installed in 6 entries"; select on a slider or choice speaks its value, and left and right speak each change once. Watch for a speech flood: `HandleInput` runs for every control on the screen every frame, and only the focused one may be read (a flood on the Mac crashed the screen reader before this was fixed; speech is now also capped at 40 messages a second).
+
+## The game ignores the mouse
+
+The Windows build reads the mouse from window messages (`sgg::HandleMessageMouse`, messages 0x200 to 0x20C, the position from a move's lParam), not from SDL as on the Mac. The loader's existing message hook now passes them through the core's mouse filter: a move's position is rewritten far off the window and button and wheel messages are dropped (`native/windows/src/input.rs`, `filter_mouse_message`).
+
+- Real machine: open Options with the pointer over the middle of the screen and check it starts on the first category; switch away with Alt+Tab, move the mouse, switch back, and check focus has not moved. Check clicking does nothing.
+
+## Keys the menus lack
+
+Backspace goes back and the left and right arrows change a choice, given to the game as Escape, A and D through key injection (`lua/mod/ui/menus.lua`). Injection was tested on Windows in the spikes, but these keys were not.
+
+- Real machine: in Options, check Backspace goes back, and left and right change a choice in edit mode; in play, check the arrows and Backspace are left to the game.
+
+## Hot reload
+
+The split between the loader and a reloadable core has not run on Windows.
+
+- Real machine: change the core and run `scripts/dev.sh reload` with the game running; check speech, keys and the menus keep working.

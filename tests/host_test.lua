@@ -121,3 +121,16 @@ test("module files leave no globals behind", function()
         ok(before[name], "new global " .. name)
     end
 end)
+
+test("speech is capped, so a bug cannot flood the screen reader", function()
+    local sim = game()
+    sim.host.tick(0, 0)
+    sim.time = 5
+    for _ = 1, 100 do
+        sim.host.dev("action", "speech.repeat")
+    end
+    eq(#sim.spoken, 40)
+    sim.time = 6.1
+    sim.host.dev("action", "speech.repeat")
+    eq(#sim.spoken, 41, "the next second speaks again")
+end)

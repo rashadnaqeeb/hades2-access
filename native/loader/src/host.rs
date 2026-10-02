@@ -259,6 +259,14 @@ pub fn filter_button(button: i32, pressed: bool) -> bool {
     core().map_or(pressed, |core| unsafe { (core.filter_button)(button, pressed) })
 }
 
+/// The mouse position and buttons the game must see.
+pub fn filter_mouse(x: i32, y: i32, buttons: u32) -> (i32, i32, u32) {
+    let (mut x, mut y) = (x, y);
+    // SAFETY: as above; the position is passed as live locals.
+    let buttons = core().map_or(buttons, |core| unsafe { (core.filter_mouse)(&mut x, &mut y, buttons) });
+    (x, y, buttons)
+}
+
 pub fn filter_axis(axis: i32, value: i16) -> i16 {
     // SAFETY: as above.
     core().map_or(value, |core| unsafe { (core.filter_axis)(axis, value) })
@@ -271,6 +279,26 @@ pub unsafe fn menu_selected(component: *const c_void, is_button: bool) {
     if let Some(core) = core() {
         // SAFETY: as above; the caller guarantees the component is live.
         unsafe { (core.menu_selected)(component, is_button) };
+    }
+}
+
+/// # Safety
+/// `component` must be a live slider or number box, for the duration of
+/// the call.
+pub unsafe fn menu_editing(component: *const c_void, editing: bool) {
+    if let Some(core) = core() {
+        // SAFETY: as above; the caller guarantees the component is live.
+        unsafe { (core.menu_editing)(component, editing) };
+    }
+}
+
+/// # Safety
+/// `component` must be a live slider or number box, for the duration of
+/// the call.
+pub unsafe fn menu_input(component: *const c_void) {
+    if let Some(core) = core() {
+        // SAFETY: as above; the caller guarantees the component is live.
+        unsafe { (core.menu_input)(component) };
     }
 }
 
