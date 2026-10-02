@@ -132,6 +132,10 @@ function Resolver:resolve_markup(kind, name, context, depth)
         local icon = name:match("^Icons%.(.+)$") or name
         return self.options.icon and self.options.icon(icon) or nil
     end
+    -- An inline image is named in the same table as icons, by its file name.
+    if kind == "image" then
+        return self.options.icon and self.options.icon(name) or nil
+    end
     if kind == "glyph" then
         return self.options.glyph and self.options.glyph(name) or nil
     end

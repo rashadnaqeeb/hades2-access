@@ -39,6 +39,9 @@ test("removes inline images and layout codes", function()
     eq(text.clean("@GUI\\Shell\\EasyMode {#SpecialMenuSettingLightFormat}God Mode"), "God Mode")
     eq(text.clean("Name\\Column 400 Value"), "Name Value")
     eq(text.clean("progress saves whenever @GUI\\Icons\\LoadingSymbol_01 appears"), "progress saves whenever appears")
+    eq(text.clean("progress saves whenever @GUI\\Icons\\LoadingSymbol_01 appears", function(kind, name)
+        return kind == "image" and name == "LoadingSymbol_01" and "the saving symbol" or nil
+    end), "progress saves whenever the saving symbol appears")
     eq(text.clean("\\[Locked\\]"), "[Locked]")
 end)
 

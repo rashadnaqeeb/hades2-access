@@ -7,7 +7,9 @@
 -- a description is empty. Icons are spoken through the mod's "icons" string
 -- table, keyed by the icon's name: "game:<id>" speaks the game's own text
 -- for that id (so it follows the game's language), anything else is the
--- mod's words. Icons it does not name are dropped. A control glyph ({I})
+-- mod's words. Inline images (@GUI\Icons\LoadingSymbol_01) are named in
+-- the same table, by file name. Icons and images it does not name are
+-- dropped: most images are decoration (bullets, dividers). A control glyph ({I})
 -- is spoken as what the control is bound to (mod.controls).
 
 local core_gametext = require("core.gametext")
