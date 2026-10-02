@@ -8,7 +8,7 @@
 //! (gamepad), the C++ menu hook, and the Mach-O symbol reader.
 //! Everything else lives in `hades2access-core`.
 
-use hades2access_core::{log, lua, paths, speech};
+use hades2access_core::{audio, log, lua, paths, speech};
 
 mod input;
 mod menus;
@@ -37,6 +37,7 @@ extern "C" fn init() {
     ));
     start_speech();
     resolve_lua();
+    resolve_audio();
     swizzle::install();
     input::install();
     menus::install();
@@ -60,6 +61,21 @@ fn resolve_lua() {
     match lua::init(lua_interface, is_parsing_scripts, symbols::exported) {
         Ok(()) => log::log(&format!("Lua API resolved; LuaInterface at {lua_interface:#x}")),
         Err(err) => log::log(&format!("Lua disabled: {err}")),
+    }
+}
+
+/// Mach-O name of the engine global holding the FMOD core system pointer.
+const FMOD_CORE_SYSTEM: &str = "__ZN3sgg12AudioManager18mFmodCoreSystemPtrE";
+
+fn resolve_audio() {
+    let engine = symbols::find_in_executable(&[FMOD_CORE_SYSTEM]);
+    let Some(&slot) = engine.get(FMOD_CORE_SYSTEM) else {
+        log::log("audio disabled: AudioManager::mFmodCoreSystemPtr not found");
+        return;
+    };
+    match audio::init(slot, symbols::exported) {
+        Ok(()) => log::log("audio: FMOD exports resolved"),
+        Err(err) => log::log(&format!("audio disabled: {err}")),
     }
 }
 

@@ -8,6 +8,7 @@
 //! The `devserver` feature compiles in the development server; player builds
 //! leave it out.
 
+pub mod audio;
 pub mod bridge;
 #[cfg(feature = "devserver")]
 pub mod devserver;

@@ -1,6 +1,6 @@
 # Hades 2 Access: architecture and roadmap
 
-Status (2026-10-02): framework plan. Stage A of the Mac proofs of concept has passed (injection, the frame tick, safe Lua access, the dev server, and speech), and so have reading focus on Lua screens (S6), owning input (S7), reading the C++ menus (S8), and teleport (S9); the remaining spikes and their results are tracked in `docs/spikes.md`. Anything not yet proven by a spike is a design intention, not a fact.
+Status (2026-10-02): framework plan. Every Mac proof of concept has passed (S1 to S10: injection, the frame tick, safe Lua access, the dev server, speech, reading focus on Lua screens, owning input, reading the C++ menus, teleport, and the mod's own positioned sound); their results are in `docs/spikes.md`. Anything not yet proven by a spike is a design intention, not a fact.
 
 ## Goals
 
@@ -32,7 +32,7 @@ These were verified on the installed macOS build, version 1.143476, on 2026-10-0
 - The world is queryable from Lua. Exits are in `MapState.OfferedExitDoors`, enemies and NPCs in `ActiveEnemies`, and obstacles, including rewards, in `MapState.ActiveObstacles`; `IsUseable` separates usable objects from scenery, and `OnActiveUseTarget` reports what interact would use (spike S9). Groups such as `ExitDoors`, `Loot`, `NPCs`, and `ConsumableItems` work with `GetClosest`. `Teleport`, `GetLocation`, `GetDistance`, `HasLineOfSight`, and `IsLocationBlocked` are all callable from Lua.
 - Text lives in `Content/Game/Text/<lang>/*.sjson` in 15 languages, with heavy inline markup (`{#Format}`, `{$Keywords.X}`, `{!Icons.X}`, control glyphs like `{I}`). `GetDisplayName{Text=key}` returns localized text.
 - Saving uses whitelists (`SaveLogic.lua:1`), so mod globals are not written into saves. This removes VoiceUnder's save-corruption hazard and its `SaveIgnores` bookkeeping.
-- Audio is FMOD Studio. `PlaySound{Name=..., Id=objectId}` plays a game event positioned at an object. `Content/Audio/GUIDs.txt` lists 4,247 events. The FMOD Studio and Core libraries are separate dylibs the engine imports, so our dylib can intercept their creation calls to reach the game's FMOD systems.
+- Audio is FMOD Studio. `PlaySound{Name=..., Id=objectId}` plays a game event positioned at an object. `Content/Audio/GUIDs.txt` lists 4,247 events. The engine keeps its FMOD core system pointer in the global `sgg::AudioManager::mFmodCoreSystemPtr`, so the mod reaches the game's FMOD by reading it and calling the C exports of the game's `libfmod.dylib`, with no hooks (spike S10).
 - The engine's `OnKeyPressed` trigger only serves debug keys and is disabled in shipping builds. Mod hotkeys need native key capture.
 
 ## Overall shape
@@ -218,7 +218,7 @@ The mechanism is separate from cue design, so cue ideas can be tried and discard
 ### Mechanism
 
 - Simple positioned cues use the game's own `PlaySound` on an object id, with game events chosen from `GUIDs.txt`.
-- Cues that need control the game does not give us (continuous loops, per-frame pitch and volume, synthesized tones, our own samples, rear filtering) go through a native audio engine on the game's FMOD system, reached by intercepting the FMOD Studio creation calls. VoiceUnder's FMOD path is the starting point, including its loudness normalization and distance curves.
+- Cues that need control the game does not give us (continuous loops, per-frame pitch and volume, synthesized tones, our own samples, rear filtering) go through a native audio engine on the game's FMOD system, reached through the engine's AudioManager global. Its sounds must follow the game's spatial vocabulary; S10 found that a plain core channel pans and fades by different rules from the game's events. VoiceUnder's FMOD path is the starting point, including its loudness normalization and distance curves.
 - Cue systems are composable, toggleable "lenses" in the wotr-access overlay style. Each declares its scope, modes (off, while moving, continuous), and settings.
 - One audio gate silences ambient cues in menus, dialogue, and cutscenes, and logs which condition is holding it.
 

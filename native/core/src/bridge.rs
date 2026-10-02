@@ -9,7 +9,7 @@
 use std::ffi::{CStr, c_int, c_void};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::{log, lua, speech};
+use crate::{audio, log, lua, speech};
 
 pub const TABLE: &CStr = c"Hades2AccessNative";
 
@@ -19,7 +19,7 @@ const CHECK_EVERY: u64 = 60;
 static CHECKED_GENERATION: AtomicU64 = AtomicU64::new(u64::MAX);
 static NEXT_CHECK_FRAME: AtomicU64 = AtomicU64::new(0);
 
-const FUNCTIONS: &[(&CStr, lua::CFunction)] = &[(c"speak", speak), (c"stop", stop)];
+const FUNCTIONS: &[(&CStr, lua::CFunction)] = &[(c"speak", speak), (c"stop", stop), (c"play_chime", play_chime)];
 
 /// Called every frame from the tick, on the main thread.
 pub fn on_frame() {
@@ -59,5 +59,23 @@ unsafe extern "C" fn speak(state: *mut c_void) -> c_int {
 /// `Hades2AccessNative.stop()`: silences speech in progress.
 unsafe extern "C" fn stop(_state: *mut c_void) -> c_int {
     speech::stop();
+    0
+}
+
+/// `Hades2AccessNative.play_chime(x, y)`: plays the spike's chime at a world
+/// position through the game's FMOD.
+unsafe extern "C" fn play_chime(state: *mut c_void) -> c_int {
+    // SAFETY: Lua calls this with its own state.
+    let Some(args) = (unsafe { lua::Args::of(state) }) else { return 0 };
+    let x = args.string(1).and_then(|s| s.parse::<f32>().ok());
+    let y = args.string(2).and_then(|s| s.parse::<f32>().ok());
+    match (x, y) {
+        (Some(x), Some(y)) => {
+            if let Err(err) = audio::play_chime(x, y) {
+                log::log(&format!("audio: {err}"));
+            }
+        }
+        _ => log::log("audio: play_chime needs x and y"),
+    }
     0
 }

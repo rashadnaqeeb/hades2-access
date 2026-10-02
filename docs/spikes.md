@@ -143,8 +143,13 @@ Ground rules:
 
 - Question: can we reach the game's FMOD Studio system and play our own positioned sound? How far do the game's own positioned `PlaySound` events go without it?
 - Pass: the user hears a sound move as the player walks past it.
-- Code: `native/core` (audio).
-- Result: not started.
+- Code: `native/core/src/audio.rs` (the chime and the FMOD calls), `Hades2AccessNative.play_chime(x, y)` in `native/core/src/bridge.rs`, and the system lookup in `native/macos/src/lib.rs`.
+- Result: passed 2026-10-02, in the second room of a run, by ear, in two parts. Learned:
+  - The game's own positioned sounds: `PlaySound({ Name = event, Id = objectId })` plays an FMOD Studio event attached to a world object, panned and attenuated by the game. A coin sound (`/SFX/GoldCoinRewardDrop`) repeated on an exit door every 1.5 seconds moved correctly as the player walked past. This alone can make beacons out of game sounds.
+  - `PlaySound` returns a sound id when it starts an event and 0 when it does not. A returned id is not proof of sound: `/SFX/Player Sounds/ZeusDropLoop` returned an id but was silent, because its sample data is only loaded where Zeus loot can appear. Several other loops (`/SFX/BatGroupLoop`, `/Leftovers/SFX/MagicBarrierLoop`, `/Leftovers/SFX/FireAmbientLoopMATCH`) returned 0. A cue built on game sounds must use events that are loaded everywhere it plays.
+  - The mod's own sounds: the engine keeps its FMOD core system in `sgg::AudioManager::mFmodCoreSystemPtr` (local symbol, found by name). The C exports of the game's `libfmod.dylib` (`FMOD_System_CreateSound`, `FMOD_System_PlaySound`, `FMOD_Channel_Set3DAttributes`, `FMOD_Channel_Set3DMinMaxDistance`, `FMOD_Channel_SetPaused`) work on it from the main thread. A chime synthesized in memory as a WAV file image (`FMOD_OPENMEMORY | FMOD_CREATESAMPLE | FMOD_3D`, `FMOD_CREATESOUNDEXINFO` size 224) played at a door's world position and panned as the player walked past.
+  - Coordinates: the engine's listener update (inlined `AudioManager::SetListenerLocation`, calling `Studio::System::setListenerAttributes`) puts the listener at (x, height, -y) for world (x, y), as Hades 1 did, so a sound at (x, 0, -y) is heard at world (x, y).
+  - Not yet matched: played alternately with the coin sound at the same door, the chime pans and fades by different rules from the game's sounds. Ours is a core channel with FMOD's default inverse rolloff (minimum 250, maximum 4000 units) on the master channel group; the game's are Studio events with their own panner and attenuation curves, on its buses (so the game's volume settings also do not apply to ours). Phase 4 must make mod sounds follow the game's spatial vocabulary, most likely by playing them through a Studio event (a programmer sound, as VoiceUnder did) or by measuring the game's curves and copying them.
 
 ## Windows: only after every Mac spike passes
 
