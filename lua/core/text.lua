@@ -5,7 +5,8 @@
 -- [label]{$Keywords.X}, which shows the label instead), icons
 -- ({!Icons.Health}), includes ({^...}), control glyphs ({I}, {SI}, {A2}),
 -- inline images (@GUI\Icons\GhostPack), layout codes (\Column 400), escaped
--- brackets, and line breaks written as real newlines or as a backslash and n.
+-- brackets, and line breaks written as real newlines, as a backslash and n,
+-- or as the layout code \break with a spacing (\break 30).
 --
 -- clean(text, resolve) removes the markup and tidies spacing. `resolve`, if
 -- given, is called as resolve(kind, name) for variables ("var"), icons
@@ -59,7 +60,9 @@ end
 -- A line break: a sentence break unless the text before already ends in
 -- punctuation.
 local function break_lines(source)
-    source = source:gsub("\\n", "\n")
+    source = source:gsub("\\n", "\n"):gsub("\\break" .. SPACE .. "*%-?[0-9]*", "\n")
+    -- A break with nothing after it ends nothing.
+    source = source:gsub(SPACE .. "+$", "")
     return (source:gsub("([^\n]?)" .. SPACE .. "*\n[\n \t\r\f\v]*", function(before)
         if before == "" then
             return ""

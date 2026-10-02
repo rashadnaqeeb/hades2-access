@@ -16,7 +16,7 @@ local GLOBALS = {
     TraitData = { Ares = { Requirements = { { Value = 200 } } } },
 }
 
-local function resolver()
+local function resolver(glyph)
     return gametext.new({
         entry = function(id)
             local entry = ENTRIES[id]
@@ -30,6 +30,7 @@ local function resolver()
         icon = function(name)
             return ({ RightArrow = "to" })[name]
         end,
+        glyph = glyph,
     })
 end
 
@@ -58,6 +59,13 @@ end)
 test("globals, dotted indexes, percent formats and glyphs", function()
     local r = resolver()
     eq(r:text("Odd", { data = { TooltipData = { Fraction = 1 / 3 } } }), "Deal 200% damage 0.33")
+end)
+
+test("a control glyph is spoken as its binding", function()
+    local r = resolver(function(code)
+        return ({ I = "E" })[code]
+    end)
+    eq(r:text("Odd", { data = { TooltipData = { Fraction = 1 } } }), "Deal 200% damage 1 E")
 end)
 
 test("a bare number in a path is an index", function()

@@ -15,6 +15,7 @@ local json = require("core.json")
 local language = require("mod.language")
 local locale = require("core.locale")
 local log = require("core.log")
+local message = require("core.message")
 local input = require("mod.input")
 local menus = require("mod.ui.menus")
 local native = require("mod.native")
@@ -73,10 +74,14 @@ end
 
 -- Development requests from the dev server: "action" with an action id;
 -- "setting" with nothing (list all), a path (show one), or a path and a
--- JSON value (set it); "gui" for the open screens and the focused graph.
+-- JSON value (set it); "gui" for the open screens and the focused graph;
+-- "text" with a text id, for its name and description as the mod speaks
+-- them.
 function main.dev(kind, argument)
     if kind == "gui" then
         return screens.describe()
+    elseif kind == "text" then
+        return message.game(argument or ""):resolve() .. "\n" .. message.game(argument or "", { description = true }):resolve()
     elseif kind == "action" then
         return input.fire(argument)
     elseif kind == "setting" then

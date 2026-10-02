@@ -16,5 +16,8 @@
   "value.percent": "{value}%",
   "item.keyword": "{name}: {definition}",
   "state.owned": "owned",
-  "item.with": "with {names}"
+  "item.with": "with {names}",
+  "value.unbound": "unbound",
+  "menu.save_slot": "Slot {number}",
+  "menu.delete_slot": "Delete slot {number}"
 }

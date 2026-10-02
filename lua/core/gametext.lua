@@ -18,7 +18,9 @@
 -- - Keywords met along the way are collected, so their definitions (the
 --   keyword entry's description) can be offered as details.
 -- Icons are spoken as words when the mod's icon table names them, and
--- otherwise dropped with the rest of the markup (core.text).
+-- otherwise dropped with the rest of the markup (core.text). A control
+-- glyph ({I}) is spoken as what that control is bound to, when the mod can
+-- tell.
 --
 -- Patterns here use explicit byte classes (see core.text).
 
@@ -36,6 +38,7 @@ Resolver.__index = Resolver
 --     the id is unknown)
 --   global(name) -> the game's global value
 --   icon(name) -> words for an icon ("Health" for {!Icons.Health}), or nil
+--   glyph(code) -> words for a control glyph ("E" for {I}, given "I"), or nil
 function gametext.new(options)
     return setmetatable({ options = options }, Resolver)
 end
@@ -128,6 +131,9 @@ function Resolver:resolve_markup(kind, name, context, depth)
     if kind == "icon" then
         local icon = name:match("^Icons%.(.+)$") or name
         return self.options.icon and self.options.icon(icon) or nil
+    end
+    if kind == "glyph" then
+        return self.options.glyph and self.options.glyph(name) or nil
     end
     if kind ~= "var" then
         return nil

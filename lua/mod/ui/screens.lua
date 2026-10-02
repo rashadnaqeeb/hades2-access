@@ -167,9 +167,12 @@ function screens.tick()
 end
 
 -- The input categories live now, most specific first: the Lua screen's
--- keys while one has the cursor, the C++ menus' while one of those is up.
+-- keys while one has the cursor, the C++ menus' while one of those is up,
+-- and none while the key mapping screen waits for a key to bind.
 function screens.categories()
-    if focused_key then
+    if menus.remapping() then
+        return {}
+    elseif focused_key then
         return { "ui", "global" }
     elseif menus.active() then
         return { "menu", "global" }

@@ -63,5 +63,5 @@ test("reads a save slot as the load screen shows it", function()
         .. "{#NameHighlightFormat}128 \\break 30  \\break 30 kudos: \\n {#NameHighlightFormat}55,567"
         .. "@Items/Resources/Alchemy/CosmeticsPointsPrestige_Text \\break 30  \\break 30 updated: \\n "
         .. "{#NameHighlightFormat}02 Oct 2026 09:05AM \\break 30  \\break 30 "
-    eq(text.clean(slot), "region: EREBUS nights: 128 kudos: 55,567 updated: 02 Oct 2026 09:05AM")
+    eq(text.clean(slot), "region: EREBUS. nights: 128. kudos: 55,567. updated: 02 Oct 2026 09:05AM")
 end)

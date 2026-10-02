@@ -33,6 +33,14 @@
 //! - `GUIComponentTextBox` + 0x5a8: its text (`ToString`'s "Text"); + 0x5c0:
 //!   the text id it was given (`GUIComponentNumBox::SetDisplayName` stores
 //!   the id there before setting the translated text).
+//! - `GUIComponentButton` + 0x5a0: the `MenuScreen` it belongs to (its
+//!   constructor's argument).
+//! - `RemoteProfileScreen` (the save slots) + 0x2d0: an `eastl::vector` of
+//!   its slot buttons, in slot order (`PressProfileButton` finds the slot
+//!   there); + 0x300: its delete buttons, one per slot (`CreateComponents`).
+//! - `KeyMappingScreen::RemappableButtonComponent` (a key binding row, a
+//!   button): + 0x5c0, the control it binds (`Update`, `OnClicked`); + 0x5d0,
+//!   the text box showing a binding that has no picture (`Update`).
 //!
 //! All were found in the Mac binary and confirmed in the Windows one, the
 //! child text boxes by reading the same functions in its disassembly; the
@@ -43,12 +51,18 @@ use std::sync::{Mutex, OnceLock};
 
 use hades2access_common::log;
 
-use crate::symbols;
+use crate::eastl::{self, read_string};
+use crate::{controls, symbols};
 
 const COMPONENT_DATA_NAME: usize = 0x90;
 const COMPONENT_OPTION: usize = 0x4a0;
 const TEXT_BOX_TEXT: usize = 0x5a8;
 const TEXT_BOX_TEXT_ID: usize = 0x5c0;
+const REMAP_CONTROL: usize = 0x5c0;
+const BUTTON_SCREEN: usize = 0x5a0;
+/// The save slot screen's lists of buttons, each in slot order.
+const PROFILE_SLOT_LISTS: [usize; 2] = [0x2d0, 0x300];
+const MAX_SLOTS: usize = 64;
 
 /// Events kept for Lua between drains; older ones are dropped.
 const MAX_EVENTS: usize = 64;
@@ -83,7 +97,8 @@ impl Kind {
             Kind::NumBox => (Some(0x5a8), Some(0x5b0)),
             Kind::Slider => (Some(0x590), Some(0x598)),
             Kind::Dropdown => (Some(0x578), Some(0x580)),
-            Kind::Remap | Kind::Other => (None, None),
+            Kind::Remap => (Some(0x580), Some(0x5d0)),
+            Kind::Other => (None, None),
         }
     }
 }
@@ -96,6 +111,7 @@ mod names {
     pub const DROPDOWN: &str = "__ZTVN3sgg20GUIComponentDropdownE";
     pub const REMAP: &str = "__ZTVN3sgg16KeyMappingScreen25RemappableButtonComponentE";
     pub const TEXT_BOX: &str = "__ZTVN3sgg19GUIComponentTextBoxE";
+    pub const PROFILE_SCREEN: &str = "__ZTVN3sgg19RemoteProfileScreenE";
     /// An Itanium table symbol starts with the offset to top and the type
     /// info; objects point just past them.
     pub const ADDRESS_POINT: usize = 2 * size_of::<usize>();
@@ -109,6 +125,7 @@ mod names {
     pub const DROPDOWN: &str = "??_7GUIComponentDropdown@sgg@@6B@";
     pub const REMAP: &str = "??_7RemappableButtonComponent@KeyMappingScreen@sgg@@6B@";
     pub const TEXT_BOX: &str = "??_7GUIComponentTextBox@sgg@@6B@";
+    pub const PROFILE_SCREEN: &str = "??_7RemoteProfileScreen@sgg@@6BGameScreen@1@@";
     /// An MSVC table symbol is the address objects point at.
     pub const ADDRESS_POINT: usize = 0;
 }
@@ -117,6 +134,7 @@ mod names {
 struct Tables {
     kinds: Vec<(usize, Kind)>,
     text_box: Option<usize>,
+    profile_screen: Option<usize>,
 }
 
 static TABLES: OnceLock<Tables> = OnceLock::new();
@@ -141,7 +159,8 @@ pub fn resolve() {
     if text_box.is_none() {
         log::log("menus: the text box table was not found; menu text is not read");
     }
-    let _ = TABLES.set(Tables { kinds, text_box });
+    let profile_screen = table(names::PROFILE_SCREEN);
+    let _ = TABLES.set(Tables { kinds, text_box, profile_screen });
 }
 
 /// What a focused menu component holds.
@@ -150,13 +169,20 @@ struct Focus {
     kind: Kind,
     /// The component's data name, such as `PlayGameButton`.
     name: String,
-    /// The config option it edits, for settings controls.
+    /// The config option it edits, for settings controls; the control it
+    /// binds, for a key binding row.
     option: String,
     /// The label it shows, and the text id that label came from.
     label: String,
     label_id: String,
     /// The value it shows, for sliders and choices.
     value: String,
+    /// Its place in its screen's list, from 1, where the screen keeps one
+    /// (the save slots and their delete buttons); 0 otherwise.
+    index: usize,
+    /// The screen a button belongs to, as an address only compared; 0 for
+    /// other components.
+    screen: usize,
 }
 
 static EVENTS: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
@@ -225,13 +251,14 @@ unsafe fn report(event: &str, component: *const u8, is_button: bool) {
         *shown = (component as usize, focus.value.clone());
     }
     log::log(&format!(
-        "menu {event}: {} {:?} option {:?} label {:?} ({:?}) value {:?}",
+        "menu {event}: {} {:?} option {:?} label {:?} ({:?}) value {:?} index {}",
         focus.kind.name(),
         focus.name,
         focus.option,
         focus.label,
         focus.label_id,
-        focus.value
+        focus.value,
+        focus.index
     ));
     let line = [
         event,
@@ -241,6 +268,8 @@ unsafe fn report(event: &str, component: *const u8, is_button: bool) {
         &field(&focus.label),
         &field(&focus.label_id),
         &field(&focus.value),
+        &focus.index.to_string(),
+        &if focus.screen == 0 { String::new() } else { format!("{:x}", focus.screen) },
     ]
     .join("\t");
     if let Ok(mut events) = EVENTS.lock() {
@@ -254,11 +283,13 @@ unsafe fn report(event: &str, component: *const u8, is_button: bool) {
 /// Menu events since the last call, oldest first, one per line, fields
 /// separated by tabs: the event (`focus` when a component gains focus,
 /// `edit` and `done` when a slider or number box enters and leaves its edit
-/// mode, `value` when the value it shows changed), the kind (`button`, `slider`, `numbox`,
-/// `dropdown`, `remap` or `other`), the data name, the config option, the
-/// label, the label's text id, the value shown. Any field after the kind
-/// may be empty. Tabs and line breaks in the fields are replaced with
-/// spaces.
+/// mode, `value` when the value it shows changed), the kind (`button`,
+/// `slider`, `numbox`, `dropdown`, `remap` or `other`), the data name, the
+/// config option (for `remap`, the name of the control it binds), the
+/// label, the label's text id, the value shown, its place in its screen's
+/// list (from 1; 0 when it has none), and for a button the screen it
+/// belongs to (an address in hexadecimal, only to compare). Any field after
+/// the kind may be empty. Tabs and line breaks in the fields are replaced with spaces.
 pub fn take_events() -> String {
     let Ok(mut events) = EVENTS.lock() else { return String::new() };
     let mut text = String::new();
@@ -307,6 +338,46 @@ unsafe fn text_box(component: *const u8, offset: usize) -> Option<*const u8> {
     (table == expected).then_some(child)
 }
 
+/// The screen a button belongs to, or null.
+///
+/// # Safety
+/// `component` must be a live button.
+unsafe fn button_screen(component: *const u8) -> *const u8 {
+    // SAFETY: as the caller guarantees.
+    let screen = unsafe { component.add(BUTTON_SCREEN).cast::<*const u8>().read() };
+    if (screen as usize).is_multiple_of(align_of::<usize>()) { screen } else { std::ptr::null() }
+}
+
+/// A save slot screen button's slot, from 1, or 0.
+///
+/// # Safety
+/// `component` must be a live button.
+unsafe fn slot_index(component: *const u8) -> usize {
+    let Some(expected) = TABLES.get().and_then(|tables| tables.profile_screen) else { return 0 };
+    // SAFETY: a button's screen pointer, then that screen's first word (its
+    // virtual table) and, for the save slot screen, its lists.
+    unsafe {
+        let screen = button_screen(component);
+        if screen.is_null() {
+            return 0;
+        }
+        if screen.cast::<usize>().read() != expected {
+            return 0;
+        }
+        for offset in PROFILE_SLOT_LISTS {
+            let (begin, end) = eastl::vector_bounds(screen.add(offset));
+            if begin == 0 || end < begin || (end - begin) % 8 != 0 || (end - begin) / 8 > MAX_SLOTS {
+                continue;
+            }
+            let found = (0..(end - begin) / 8).find(|i| ((begin + 8 * i) as *const usize).read() == component as usize);
+            if let Some(i) = found {
+                return i + 1;
+            }
+        }
+        0
+    }
+}
+
 unsafe fn describe(component: *const u8, is_button: bool) -> Focus {
     // SAFETY: offsets within a live component of the hooked classes, and of
     // the text boxes it holds.
@@ -318,32 +389,21 @@ unsafe fn describe(component: *const u8, is_button: bool) -> Focus {
         let read = |text_box: Option<*const u8>, offset: usize| {
             text_box.map(|text_box| read_string(text_box.add(offset))).unwrap_or_default()
         };
+        let option = if kind == Kind::Remap {
+            let control = component.add(REMAP_CONTROL).cast::<*const u8>().read();
+            if controls::is_control(control) { controls::name(control) } else { String::new() }
+        } else {
+            read_string(component.add(COMPONENT_OPTION))
+        };
         Focus {
             kind,
             name: read_string(component.add(COMPONENT_DATA_NAME)),
-            option: read_string(component.add(COMPONENT_OPTION)),
+            option,
             label: read(label_box, TEXT_BOX_TEXT),
             label_id: read(label_box, TEXT_BOX_TEXT_ID),
             value: read(value_box, TEXT_BOX_TEXT),
+            index: if kind == Kind::Button { slot_index(component) } else { 0 },
+            screen: if matches!(kind, Kind::Button | Kind::Remap) { button_screen(component) as usize } else { 0 },
         }
-    }
-}
-
-/// Reads an `eastl::basic_string<char>`: 24 bytes, whose last byte is
-/// negative when the text is on the heap (pointer, then length) and otherwise
-/// holds 23 minus the length of text stored inline.
-unsafe fn read_string(string: *const u8) -> String {
-    // SAFETY: string points at a live eastl::basic_string<char>.
-    unsafe {
-        let last = string.add(23).cast::<i8>().read();
-        let (data, len) = if last < 0 {
-            (string.cast::<*const u8>().read(), string.add(8).cast::<usize>().read())
-        } else {
-            (string, 23 - last as usize)
-        };
-        if data.is_null() || len > 4096 {
-            return String::new();
-        }
-        String::from_utf8_lossy(std::slice::from_raw_parts(data, len)).into_owned()
     }
 }

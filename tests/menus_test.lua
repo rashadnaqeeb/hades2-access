@@ -9,10 +9,12 @@ ui.TEXT.TurboStyle_Hold = { "Hold", "Hold {TB} to strike repeatedly." }
 ui.TEXT.TurboStyle_Off = { "Off" }
 ui.TEXT.MonoSound = { "Mono Sound", "Audio plays back in one audio channel." }
 ui.TEXT.PauseScreen_Resume = { "Continue", "close this screen and proceed." }
+ui.TEXT.Menu_PressAnyKey = { "Press Any Key or Button" }
 
 local function setup()
     local sim = ui.setup()
     sim.config = { MusicVolume = 0.30000001192093, AttackTurbo = "TurboStyle_Hold", MonoSound = false }
+    sim.controls = "AttackTurbo\t{TB}\t130\t\t56\t\n"
     sim.G.GetConfigOptionValue = function(args)
         return sim.config[args.Name]
     end
@@ -60,7 +62,7 @@ test("a change to a choice reads the new choice, with its help when it has one",
     sim.config.AttackTurbo = "TurboStyle_Hold"
     sim.menu = { "value\tnumbox\tAttackTurboBox\tAttackTurbo\tAuto-Fire\tAttackTurbo\tHold" }
     sim.host.tick(0.016, 0)
-    eq(sim.spoken[#sim.spoken], "! Hold, Hold to strike repeatedly.")
+    eq(sim.spoken[#sim.spoken], "! Hold, Hold Left Control to strike repeatedly.")
 end)
 
 test("entering edit mode rereads the value, with a choice's help; leaving it is silent", function()
@@ -69,7 +71,7 @@ test("entering edit mode rereads the value, with a choice's help; leaving it is 
     sim.menu = { "edit\tnumbox\tAttackTurboBox\tAttackTurbo\tAuto-Fire\tAttackTurbo\tHold" }
     sim.spoken = {}
     sim.host.tick(0.016, 0)
-    eq(sim.spoken, { "! Hold, Hold to strike repeatedly." })
+    eq(sim.spoken, { "! Hold, Hold Left Control to strike repeatedly." })
     sim.menu = { "done\tnumbox\tAttackTurboBox\tAttackTurbo\tAuto-Fire\tAttackTurbo\tHold" }
     sim.host.tick(0.016, 0)
     eq(#sim.spoken, 1)
@@ -117,7 +119,7 @@ end)
 test("a choice whose option has no description reads its current choice's help", function()
     local sim = setup()
     focus(sim, "numbox", "AttackTurboBox", "AttackTurbo", "Auto-Fire", "AttackTurbo", "Hold")
-    eq(sim.spoken, { "! Auto-Fire, choice, Hold, Hold to strike repeatedly." })
+    eq(sim.spoken, { "! Auto-Fire, choice, Hold, Hold Left Control to strike repeatedly." })
 end)
 
 test("a toggle's change is followed through its config option", function()
@@ -143,3 +145,93 @@ test("value reports for other controls, or that change nothing, are not spoken",
     end
     eq(sim.spoken, {})
 end)
+
+local function ticks(sim, count)
+    for _ = 1, count do
+        sim.host.tick(0.016, 0)
+    end
+end
+
+test("a key binding row reads its control and what it is bound to on the device in use", function()
+    local sim = setup()
+    sim.controls = "Rush\t{RU}\t32,129\t\t50\t\nAttack2\t{A2}\t\t0\t52\t\n"
+    focus(sim, "remap", "controlButton3", "Rush", "Dash", "", "")
+    eq(sim.spoken, { "! Dash, button, Space, Left Shift" })
+    focus(sim, "remap", "controlButton4", "Attack2", "Attack", "", "")
+    eq(sim.spoken, { "! Attack, button, Left Mouse Button" })
+    sim.gamepad = true
+    focus(sim, "remap", "controlButton3", "Rush", "Dash", "", "")
+    eq(sim.spoken, { "! Dash, button, A" })
+end)
+
+test("while a row waits for its key, the prompt is read and the mod takes no keys", function()
+    local sim = setup()
+    sim.G.GameState = nil
+    sim.controls = "Rush\t{RU}\t32\t\t50\t\n"
+    focus(sim, "remap", "controlButton3", "Rush", "Dash", "", "")
+    ticks(sim, 6)
+    ok(sim.swallowed:find("k123:0", 1, true), sim.swallowed)
+    sim.controls = "Rush\t{RU}\t32\t\t50\tremap\n"
+    sim.spoken = {}
+    ticks(sim, 7)
+    eq(sim.spoken, { "! Press Any Key or Button" })
+    eq(sim.swallowed, "")
+    sim.controls = "Rush\t{RU}\t81\t\t50\t\n"
+    sim.spoken = {}
+    ticks(sim, 7)
+    eq(sim.spoken, { "! Q" })
+    ok(sim.swallowed:find("k123:0", 1, true), sim.swallowed)
+end)
+
+test("a control glyph in game text is spoken as what the game draws for it", function()
+    local sim = setup()
+    sim.controls = "Use\t{I}\t69\t\t55\t\nAttack2\t{A2}\t81\t0\t52\t\n"
+    focus(sim, "button", "HelpButton", "", "Press {I} or {A2}", "", "")
+    eq(sim.spoken, { "! Press E or Q, button" })
+    sim.config.UseMouse = true
+    focus(sim, "button", "HelpButton", "", "Press {I} or {A2}", "", "")
+    eq(sim.spoken, { "! Press E or Left Mouse Button, button" })
+    sim.gamepad = true
+    focus(sim, "button", "HelpButton", "", "Press {I} or {A2}", "", "")
+    eq(sim.spoken, { "! Press Right Bumper or X, button" })
+end)
+
+test("a save slot reads its number and summary, and its delete button names the slot", function()
+    local sim = setup()
+    local summary = "region: \\n {#NameHighlightFormat}EREBUS \\break 30  \\break 30 nights: \\n "
+        .. "{#NameHighlightFormat}128 \\break 30  \\break 30 "
+    focus(sim, "button", "ProfileButton", "Profile1", summary, "", "", "1")
+    eq(sim.spoken, { "! Slot 1, region: EREBUS. nights: 128, button" })
+    focus(sim, "button", "ProfileButton", "", "( Empty Save Slot )", "", "", "3")
+    eq(sim.spoken, { "! Slot 3, ( Empty Save Slot ), button" })
+    focus(sim, "button", "DeleteButton", "", "", "", "", "1")
+    eq(sim.spoken, { "! Delete slot 1, button" })
+end)
+
+test("a focus move to a component that names nothing is silent", function()
+    local sim = setup()
+    focus(sim, "button", "", "", "", "", "")
+    eq(sim.spoken, {})
+end)
+
+test("the first focus on a new screen is spoken once it holds, so a passing one is not", function()
+    local sim = setup()
+    sim.time = 10
+    focus(sim, "button", "PlayGameButton", "", "Play", "", "", "0", "a1")
+    eq(sim.spoken, {})
+    sim.time = 10.2
+    sim.host.tick(0.016, 0)
+    eq(sim.spoken, { "! Play, button" })
+    focus(sim, "button", "SettingsButton", "", "Options", "", "", "0", "a1")
+    eq(sim.spoken, { "! Options, button" })
+    focus(sim, "button", "ConfirmButton", "", "OK", "", "", "0", "b2")
+    sim.time = 10.25
+    focus(sim, "button", "ProfileButton", "", "( Empty Save Slot )", "", "", "3", "c3")
+    sim.time = 10.3
+    sim.host.tick(0.016, 0)
+    eq(sim.spoken, {})
+    sim.time = 10.4
+    sim.host.tick(0.016, 0)
+    eq(sim.spoken, { "! Slot 3, ( Empty Save Slot ), button" })
+end)
+

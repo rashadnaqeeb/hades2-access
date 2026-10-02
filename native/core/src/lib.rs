@@ -19,6 +19,8 @@ use hades2access_common::log;
 
 pub mod audio;
 pub mod bridge;
+pub mod controls;
+pub mod eastl;
 pub mod files;
 pub mod gametext;
 pub mod input;
@@ -77,6 +79,7 @@ pub unsafe extern "C" fn hades2access_core_start(host: *const HostApi) -> *const
     symbols::resolve_lua();
     symbols::resolve_audio();
     menus::resolve();
+    controls::resolve();
     gametext::start();
     log::log("core started");
     &API

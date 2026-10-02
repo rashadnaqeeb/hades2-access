@@ -7,11 +7,13 @@
 -- a description is empty. Icons are spoken through the mod's "icons" string
 -- table, keyed by the icon's name: "game:<id>" speaks the game's own text
 -- for that id (so it follows the game's language), anything else is the
--- mod's words. Icons it does not name are dropped.
+-- mod's words. Icons it does not name are dropped. A control glyph ({I})
+-- is spoken as what the control is bound to (mod.controls).
 
 local core_gametext = require("core.gametext")
 local locale = require("core.locale")
 local message = require("core.message")
+local controls = require("mod.controls")
 local native = require("mod.native")
 
 local gametext = {}
@@ -56,6 +58,7 @@ resolver = core_gametext.new({
         return rawget(_G, name)
     end,
     icon = icon,
+    glyph = controls.glyph,
 })
 
 function gametext.load()

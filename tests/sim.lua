@@ -77,6 +77,12 @@ local function game()
         menu_events = function()
             return ""
         end,
+        controls = function()
+            return sim.controls or ""
+        end,
+        gamepad_glyphs = function()
+            return sim.gamepad == true
+        end,
         game_text = function()
             return nil
         end,

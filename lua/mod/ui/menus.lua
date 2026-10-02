@@ -23,6 +23,19 @@
 -- boolean (on or off), a number (a slider's 0 to 1 as a percentage), or a
 -- game text id (a choice, such as "TurboStyle_Hold").
 --
+-- The save slots and their delete buttons are named by their slot number
+-- (the event's index), the slot followed by the summary it shows.
+--
+-- A key binding row (kind "remap") names the control it binds; its value
+-- is what that control is bound to on the device in use (mod.controls),
+-- followed every few frames, so a new binding is heard. While the game
+-- waits for the key to bind, its prompt is the value, and the mod takes no
+-- keys (menus.remapping), so any key can be bound.
+--
+-- The first focus on a new screen (told by the screen a button belongs
+-- to) is spoken only once it has held for a moment: as a screen opens, the
+-- game can pass focus through a component on its way to the real one.
+--
 -- The game's menus go back with Escape and change a choice only with A and
 -- D; while a C++ menu has the keys, Backspace and the left and right
 -- arrows are given to the game as those.
@@ -30,22 +43,29 @@
 local announcer = require("core.graph.announcer")
 local controls = require("core.graph.controls")
 local message = require("core.message")
+local controls_list = require("mod.controls")
 local native = require("mod.native")
 local speech = require("mod.speech")
 
 local menus = {}
 
 local POLL_FRAMES = 6
+-- Seconds the first focus on a new screen waits, in case the game moves on
+-- at once (opening the save slots passes through a hidden OK button).
+local SETTLE = 0.1
 
 local focus = nil -- the last focus event
 local last_value = nil
 local frame = 0
+local remapping = false
+local screen = "" -- the screen of the last focused button
+local pending = nil -- { say, at }: a focus on a new screen, not yet spoken
 
-local FIELDS = { "kind", "name", "option", "label", "label_id", "shown" }
+local FIELDS = { "kind", "name", "option", "label", "label_id", "shown", "index", "screen" }
 local EVENTS = { focus = true, edit = true, done = true, value = true }
 
 -- One event line as a table ({ event = "focus", "edit", "done" or "value",
--- and the FIELDS }), or nil.
+-- and the FIELDS, index a number }), or nil.
 function menus.parse(line)
     local values = {}
     for value in (line .. "\t"):gmatch("([^\t]*)\t") do
@@ -58,6 +78,7 @@ function menus.parse(line)
     for i, name in ipairs(FIELDS) do
         event[name] = values[i + 1] or ""
     end
+    event.index = tonumber(event.index) or 0
     return event
 end
 
@@ -89,8 +110,33 @@ local function game_text(id, description)
     return text:resolve() ~= "" and text or nil
 end
 
+-- Whether the key mapping screen is waiting for a key to bind.
+function menus.remapping()
+    return remapping
+end
+
+-- A key binding row's value: what its control is bound to, or the game's
+-- prompt while it waits for a new binding.
+local function binding(event)
+    local control = controls_list.find(event.option)
+    if not control then
+        return nil
+    end
+    if control.remapping then
+        return game_text(controls_list.gamepad() and "Menu_PressAnyButton" or "Menu_PressAnyKey")
+    end
+    local words = controls_list.bindings(control)
+    if #words == 0 then
+        return message.t("value.unbound")
+    end
+    return message.raw(table.concat(words, ", "))
+end
+
 -- The value a control shows, as a Message, or nil.
 function menus.value(event)
+    if event.kind == "remap" then
+        return binding(event)
+    end
     if event.shown ~= "" then
         return message.raw(event.shown)
     end
@@ -115,6 +161,9 @@ end
 -- The value with a choice's help text, for when the value is what is
 -- being changed.
 function menus.value_with_help(event)
+    if event.kind == "remap" then
+        return menus.value(event)
+    end
     local value = config(event.option)
     local help = type(value) == "string" and game_text(value, true) or nil
     return message.join(", ", menus.value(event), help)
@@ -122,10 +171,31 @@ end
 
 local TYPES = { slider = "slider", numbox = "choice", dropdown = "choice" }
 
+-- The save slot screen's buttons, named by their slot: the slot's own text
+-- follows its number; a delete button shows none.
+local SLOT_BUTTONS = {
+    ProfileButton = { key = "menu.save_slot", text = true },
+    DeleteButton = { key = "menu.delete_slot" },
+}
+
 -- The control an event stands for.
 function menus.control(event)
     local label = (event.label ~= "" and message.raw(event.label)) or game_text(event.option)
         or message.raw(event.option ~= "" and event.option or event.name)
+    local slot = SLOT_BUTTONS[event.name]
+    if slot and event.index > 0 then
+        local number = message.t(slot.key, { number = event.index })
+        label = slot.text and event.label ~= "" and message.join(", ", number, message.raw(event.label)) or number
+        return controls.make("button", { label = label })
+    end
+    if event.kind == "remap" then
+        return controls.make("button", {
+            label = label,
+            value = function()
+                return menus.value(event)
+            end,
+        })
+    end
     local type_key = TYPES[event.kind] or "button"
     if type(config(event.option)) == "boolean" then
         type_key = "toggle"
@@ -156,9 +226,24 @@ end
 -- Each handler returns what to say, or nil.
 local HANDLERS = {
     focus = function(event)
+        -- A component with no name, option or label is passed through on
+        -- the way to another (opening the Controls page); it says nothing.
+        if event.name == "" and event.option == "" and event.label == "" then
+            return nil
+        end
         focus = event
         remember_value(event)
-        return announcer.leaf({ key = event.name, control = menus.control(event) })
+        local say = announcer.leaf({ key = event.name, control = menus.control(event) })
+        local new_screen = event.screen ~= "" and event.screen ~= screen
+        if event.screen ~= "" then
+            screen = event.screen
+        end
+        if new_screen then
+            pending = { say = say, at = native.clock() + SETTLE }
+            return nil
+        end
+        pending = nil
+        return say
     end,
     edit = function(event)
         focus = event
@@ -202,6 +287,9 @@ function menus.load(input)
     focus = nil
     last_value = nil
     frame = 0
+    remapping = false
+    screen = ""
+    pending = nil
     -- Events from before this load are stale.
     native.menu_events()
 end
@@ -224,14 +312,26 @@ function menus.tick()
         end
         return
     end
-    -- What shows no value text is followed through its config option.
-    if focus and focus.shown == "" and focus.option ~= "" and frame % POLL_FRAMES == 0 then
+    if pending and native.clock() >= pending.at then
+        speech.say(pending.say, { interrupt = true })
+        pending = nil
+    end
+    -- What shows no value text is followed through its config option, and
+    -- a key binding row through its control.
+    local followed = focus and focus.option ~= "" and (focus.kind == "remap" or focus.shown == "")
+    if followed and frame % POLL_FRAMES == 0 then
+        if focus.kind == "remap" then
+            local control = controls_list.find(focus.option)
+            remapping = control ~= nil and control.remapping
+        end
         local value = menus.value(focus)
         local text = value and value:resolve()
         if text and text ~= last_value then
             last_value = text
             speech.say(menus.value_with_help(focus), { interrupt = true })
         end
+    elseif not followed then
+        remapping = false
     end
 end
 

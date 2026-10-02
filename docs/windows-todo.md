@@ -36,3 +36,16 @@ Backspace goes back and the left and right arrows change a choice, given to the 
 The split between the loader and a reloadable core has not run on Windows.
 
 - Real machine: change the core and run `scripts/dev.sh reload` with the game running; check speech, keys and the menus keep working.
+
+## Key binding rows and control glyphs
+
+The core reads the game's controls from `sgg::Controls::Scheme` (`native/core/src/controls.rs`) and calls `Controls::IsUsingGamepadGlyphs`; a key binding row (`RemappableButtonComponent`) names its control at + 0x5c0. The table's layout, the control's name, keys, mouse and gamepad fields (+ 0x70, + 0xa0, + 0xd8, + 0xd0, + 0xa) and the row's fields were confirmed in the Windows build's disassembly (2026-10-02); the glyph code at + 0x58 was seen only in the Mac build.
+
+- Real machine: run `scripts/dev.sh eval 'return Hades2AccessNative.controls()'` and check every control has a glyph code ("{I}") and its keys; open the Controls page and check rows read their action and binding, and rebinding reads the prompt and the new key; check Auto-Fire's help names its key.
+
+## Save slots
+
+A save slot button and its delete button are numbered by their place in the save slot screen's lists (`RemoteProfileScreen` + 0x2d0 and + 0x300, both seen in the Windows build's disassembly), found through the button's screen at + 0x5a0.
+
+- Real machine: choose Play and check each slot reads "Slot N" and its summary, and each delete button "Delete slot N".
+

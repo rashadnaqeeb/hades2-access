@@ -17,7 +17,7 @@ use std::time::Duration;
 
 use hades2access_common::log;
 
-use crate::{audio, files, gametext, input, lua, menus, speech};
+use crate::{audio, controls, files, gametext, input, lua, menus, speech};
 
 pub const TABLE: &CStr = c"Hades2AccessNative";
 
@@ -50,6 +50,8 @@ const FUNCTIONS: &[(&CStr, lua::CFunction)] = &[
     (c"game_text", game_text),
     (c"game_text_status", game_text_status),
     (c"menu_events", menu_events),
+    (c"controls", controls_list),
+    (c"gamepad_glyphs", gamepad_glyphs),
 ];
 
 /// Whether the table is in place in the current environment, as far as the
@@ -352,6 +354,27 @@ unsafe extern "C" fn game_text_status(state: *mut c_void) -> c_int {
 unsafe extern "C" fn menu_events(state: *mut c_void) -> c_int {
     with_args(state, |args| {
         args.push_string(&menus::take_events());
+        1
+    })
+}
+
+/// `controls()`: the game's controls and their bindings, one per line (see
+/// `controls::describe`).
+unsafe extern "C" fn controls_list(state: *mut c_void) -> c_int {
+    with_args(state, |args| {
+        args.push_string(&controls::describe());
+        1
+    })
+}
+
+/// `gamepad_glyphs()`: whether the game shows gamepad buttons rather than
+/// keys for its controls, or nil if that is unknown.
+unsafe extern "C" fn gamepad_glyphs(state: *mut c_void) -> c_int {
+    with_args(state, |args| {
+        match controls::gamepad_glyphs() {
+            Some(gamepad) => args.push_boolean(gamepad),
+            None => args.push_nil(),
+        }
         1
     })
 }
