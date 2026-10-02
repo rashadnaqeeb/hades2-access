@@ -4,7 +4,7 @@ Screen-reader accessibility mod for Hades II, for blind players on macOS (native
 
 ## Where the project is
 
-- Every Mac spike (S1 to S10) has passed, and so has W0, the read-only inspection of the Windows build. The remaining Windows spikes (W1 to W8 in `docs/spikes.md`) come next, on a real Windows PC; Phase 1 starts after them.
+- Every Mac spike (S1 to S10) has passed, and so has W0, the read-only inspection of the Windows build. The remaining Windows spikes (W1 to W8 in `docs/spikes.md`) come next, on a real Windows PC, tested together in two sittings as that file describes; Phase 1 starts after them.
 - `native/core` is shared and compiles for both platforms; `native/macos` is the Mac entry layer. The Windows entry layer (`native/windows`) is created in spike W1.
 - The spike code in `native/` is the first version of the real thing. Exploratory Lua used to set up and check spikes is in `scripts/spikes/`, ready to rerun on Windows.
 

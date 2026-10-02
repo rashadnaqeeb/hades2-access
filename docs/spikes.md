@@ -156,6 +156,17 @@ Ground rules:
 
 The Mac spikes are done. Each Windows spike answers the matching Mac question for the Windows build, reusing what the Mac taught: read the Mac spike's result first, then check only what differs. The Lua-side findings (S6, S9, and the Lua half of S10) should hold unchanged, because the game's scripts are the same on both platforms; their spikes are short confirmations using `scripts/spikes/`. Record each result here and each new Windows fact in `CLAUDE.md` and `docs/architecture.md`.
 
+### How the Windows spikes are run (user decision, 2026-10-02)
+
+W1 to W8 are tested together in two sittings rather than one at a time, so the player relaunches as little as possible.
+
+- Before the first sitting, write all the Windows native code: the proxy DLL (W1), the tick and Lua (W2), speech (W3), input (W5), the menu hook (W6), and audio (W8). The Lua-side spikes (W4, W7) need no new code.
+- Every native piece can be turned off on its own, so one crash cannot block the rest: each checks for a file `disable-<piece>` in the install directory (`disable-tick`, `disable-input`, `disable-menus`, `disable-audio`, `disable-speech`) and logs a line before and after it installs. After a crash, the last log line names the piece; turn it off, relaunch, and carry on with the others while it is fixed.
+- Sitting 1, at the main menu, no save needed: W1 (the log appears and the game plays), W2 (the tick runs and `/eval` answers at the menu), W3 (speech through NVDA), W5 (keyboard and gamepad: seeing, swallowing, pressing, and a synthesized Return), W6 (the main menu and Options).
+- Sitting 2, with the player's save loaded, in one run: the rest of W2 (the bridge is reinstalled after the save loads), then `start-run.lua`; the first room's reward covers W4 (reading the boon choice) and W7 (teleporting to it); teleporting to the exit doors completes W7; then `beacon.lua` on a door for W8.
+- Later, not blocking: W3 with JAWS and with Windows' built-in voice, which each need a relaunch because Prism chooses the screen reader at startup.
+- Back up the player's save once before sitting 2, and record where in `CLAUDE.md`.
+
 ### W0, inspection
 
 - Question: what does the Windows build give us? Read-only; the game need not run.
