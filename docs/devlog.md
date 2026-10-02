@@ -259,3 +259,10 @@ From a review of how the UI and localization will scale. Not yet heard in the ga
 - A line is spoken as it appears, "speaker: line", interrupting the line before; the mod takes no keys while a line is shown, so the game's own keys move it on. With choices, they are a list of buttons; Enter presses the choice's control the player's way (`mod.controls.press`: the gamepad button while the game shows gamepad buttons, else the first key), so the game's pictures do not flip to the keyboard.
 - Confirmed by the player: Dora's chat read with Subtitles on; a made-up conversation (played through `PlayTextLines` with `SkipRecords`, the counters it changes put back) read its voiced line, its unvoiced question, both choices with their keys, and Enter on "Go to her" took that choice (Dora's matching answer followed). With Subtitles off, only the question and the choices were spoken.
 - Gap, for later: voice lines outside conversations (Melinoë's "see you" after one) are subtitled through `PlaySpeech` with `UseSubtitles`, not the Dialog screen, and are not yet spoken.
+
+### 2026-10-02: CLAUDE.md trimmed
+
+Facts that matter to one module and are recorded in its code (how a button is pressed, `game.lua`; silent tooltips and stat lines, `textboxes.lua`; `SessionMapState.IsPaused`, `game.paused`; the C++ menu and controls offsets, `menus.rs` and `controls.rs`) left CLAUDE.md. Its claim that `TeleportCursor` runs the hover handler was wrong with the mouse in use (see the UI core's first tests). The rest, recorded nowhere else, are kept here:
+
+- An extra `OnMouseOver{ function(triggerArgs) ... end }` fires once per focus move on a Lua screen; `triggerArgs.TriggeredByTable` is the component table. Unused by the mod. Dialog fires no mouse-over events.
+- The inventory (`InventoryScreen`) keeps an item's identity in its button's `ResourceData.Name`, with the count in `GameState.Resources[name]`; the button's `Name` is only a template. Boon choice buttons keep theirs in `Data` (the trait: `Data.Name`, `Data.Rarity`), `Index`, `Type` and `UpgradeName`.
