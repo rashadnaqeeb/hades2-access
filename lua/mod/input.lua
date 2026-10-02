@@ -104,11 +104,19 @@ end
 -- mod gives the game a key it already knows for one the player pressed.
 local TAP_MS = 50
 
+-- Returns whether the platform has the key.
 function input.press_key(name)
     local code = keymap.code(name)
     if code then
         native.press_key(code, TAP_MS)
     end
+    return code ~= nil
+end
+
+-- Presses a gamepad button for the game (SDL's button number) as a short
+-- tap.
+function input.press_button(button)
+    native.press_button(button, TAP_MS)
 end
 
 -- Performs an action by id, as its key would (the dev server's POST /input).

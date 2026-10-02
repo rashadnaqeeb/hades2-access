@@ -20,6 +20,7 @@
 -- control has one and the mouse is in use or it has no keys, else its first
 -- key (RemappableControl::GetTexturePath).
 
+local input = require("mod.input")
 local locale = require("core.locale")
 local native = require("mod.native")
 
@@ -48,6 +49,28 @@ end
 for i = 0, 25 do
     KEYS[65 + i] = string.char(65 + i)
 end
+
+-- The engine's key names that core.keys names otherwise; the rest are the
+-- same in both.
+local KEY_NAMES = {
+    Enter = "Return", Back = "Backspace", LeftShift = "Shift", LeftControl = "Ctrl", LeftAlt = "Alt",
+    LeftWindows = "Cmd", RightControl = "RightCtrl", RightWindows = "RightCmd",
+    Divide = "NumpadDivide", Multiply = "NumpadMultiply", Subtract = "NumpadSubtract", Add = "NumpadAdd",
+    Decimal = "NumpadDecimal", OemQuotes = "Quote", OemComma = "Comma", OemMinus = "Minus",
+    OemPeriod = "Period", OemPipe = "Backslash", OemPlus = "Equal", OemOpenBrackets = "LeftBracket",
+    OemCloseBrackets = "RightBracket", OemQuestion = "Slash", OemTilde = "Grave", OemSemicolon = "Semicolon",
+}
+for i = 0, 9 do
+    KEY_NAMES["D" .. i] = tostring(i)
+    KEY_NAMES["NumPad" .. i] = "Numpad" .. i
+end
+
+-- The engine's gamepad button ids and SDL's button numbers, for the
+-- buttons SDL reports as buttons (the triggers are axes).
+local SDL_BUTTONS = {
+    [44] = 6, [45] = 4, [46] = 13, [47] = 14, [48] = 11, [49] = 12,
+    [50] = 0, [51] = 1, [52] = 2, [53] = 3, [54] = 9, [55] = 10, [58] = 7, [59] = 8,
+}
 
 local FIELDS = { "name", "glyph", "keys", "mouse", "gamepad", "remap" }
 
@@ -97,6 +120,33 @@ function controls.by_glyph(code)
         end
     end
     return nil
+end
+
+-- Presses a control for the game as the player would: its gamepad button
+-- while the game shows gamepad buttons (a key would turn the game's
+-- pictures to the keyboard's), else its first key, else its button.
+-- Returns whether there was anything to press.
+function controls.press(name)
+    local control = controls.find(name)
+    if not control then
+        return false
+    end
+    local button = control.gamepad and SDL_BUTTONS[control.gamepad]
+    if button and controls.gamepad() then
+        input.press_button(button)
+        return true
+    end
+    for _, id in ipairs(control.keys) do
+        local key = KEYS[id] and (KEY_NAMES[KEYS[id]] or KEYS[id])
+        if key and input.press_key(key) then
+            return true
+        end
+    end
+    if button then
+        input.press_button(button)
+        return true
+    end
+    return false
 end
 
 -- Whether the game shows gamepad buttons for its controls.

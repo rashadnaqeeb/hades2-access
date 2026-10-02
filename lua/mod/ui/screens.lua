@@ -15,7 +15,12 @@
 -- the cursor back from the screens beneath it. A screen that never starts
 -- the loop (Dialog has none) would stay silent, so one still not ready
 -- after NOT_READY_WARNING seconds is logged once by name: it needs an
--- adapter with its own ready.
+-- adapter with its own ready, as Dialog's has.
+--
+-- Some screens speak as they change rather than as the cursor moves (a
+-- conversation's lines): their adapter's watch runs every frame while they
+-- are open, before the cursor is placed, so what the screen says comes
+-- before where the cursor landed.
 --
 -- The cursor itself is core.graph.navigator, one per mod load, which keeps
 -- each open screen's place. A screen's title is spoken when it first gets
@@ -27,6 +32,13 @@
 --            (optional; default: its input loop has started, which
 --            HandleScreenInput marks with KeepOpen)
 --   owns     function(screen): whether to read it now (optional)
+--   covers   true when the screens beneath get no cursor while it is open,
+--            even when it has nothing to read itself (optional)
+--   watch    function(screen, name), every frame while it is open, for
+--            speech that follows the screen rather than the cursor
+--            (optional)
+--   load     function(host), when the module loads: wraps of the game
+--            functions it follows (optional)
 --   title    function(screen) -> Message, spoken when it opens (optional)
 --   build    function(screen, builder, name) declaring its controls
 -- `screen` is the game's live screen table, looked up afresh each time.
@@ -41,7 +53,7 @@ local presentation = require("mod.ui.presentation")
 local speech = require("mod.speech")
 
 -- The adapters, by file in mod/ui/screens.
-local ADAPTERS = { "upgrade_choice", "boon_info" }
+local ADAPTERS = { "upgrade_choice", "boon_info", "dialog" }
 
 local NOT_READY_WARNING = 3
 
@@ -138,7 +150,7 @@ local function find_top()
             if adapter then
                 return game_screen(name, screen, adapter)
             end
-            if screen.IgnoreOtherScreenInput then
+            if screen.IgnoreOtherScreenInput or (adapters[name] and adapters[name].covers) then
                 return nil
             end
         end
@@ -178,9 +190,23 @@ local function speak_title(screen)
     end
 end
 
+local function watch()
+    for _, name in ipairs(game.screen_order()) do
+        local adapter = adapters[name]
+        local screen = adapter and adapter.watch and game.screen(name)
+        if screen then
+            local ok, err = xpcall(adapter.watch, debug.traceback, screen, name)
+            if not ok then
+                log.report("screen watch " .. name, err)
+            end
+        end
+    end
+end
+
 function screens.tick()
     frame = frame + 1
     forget_closed()
+    watch()
     local focused = find_top()
     if focused then
         open[focused.key] = true
@@ -221,7 +247,8 @@ local function action(input, id, bindings, perform, repeats)
     })
 end
 
-function screens.load(input)
+-- host: the Lua host, for adapters that wrap game functions.
+function screens.load(input, host)
     adapters = {}
     open = {}
     introduced = {}
@@ -247,7 +274,11 @@ function screens.load(input)
     end)
     input.set_categories(screens.categories)
     for _, file in ipairs(ADAPTERS) do
-        screens.register(require("mod.ui.screens." .. file))
+        local adapter = require("mod.ui.screens." .. file)
+        if adapter.load then
+            adapter.load(host)
+        end
+        screens.register(adapter)
     end
 end
 

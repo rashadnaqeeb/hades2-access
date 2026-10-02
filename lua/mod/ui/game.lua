@@ -41,6 +41,19 @@ function game.paused()
     return type(state) == "table" and state.IsPaused == true
 end
 
+-- One of the game's settings (GetConfigOptionValue), or nil.
+function game.option(name)
+    local get = global("GetConfigOptionValue")
+    if not get then
+        return nil
+    end
+    local ok, value = pcall(get, { Name = name })
+    if ok then
+        return value
+    end
+    return nil
+end
+
 -- A string naming one opening of a screen: stable while it stays open.
 function game.instance_key(name, screen)
     return name .. "@" .. tostring(screen):gsub("^table: ", "")

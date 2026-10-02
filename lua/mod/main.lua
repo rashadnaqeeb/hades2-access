@@ -49,7 +49,7 @@ function main.load(loading_host)
     textboxes.load(host)
     presentation.load()
     menus.load(input)
-    screens.load(input)
+    screens.load(input, host)
     log.info("module loaded")
 end
 

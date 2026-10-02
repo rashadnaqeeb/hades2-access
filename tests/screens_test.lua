@@ -168,12 +168,12 @@ end)
 test("a screen that never becomes ready is logged once, by name", function()
     local sim = setup()
     local G = sim.G
-    G.ActiveScreens.Dialog = { Name = "Dialog", Components = {} }
-    G.ActiveScreenOrder[1] = "Dialog"
+    G.ActiveScreens.Unbuilt = { Name = "Unbuilt", Components = {} }
+    G.ActiveScreenOrder[1] = "Unbuilt"
     local function warnings()
         local count = 0
         for _, line in ipairs(sim.logged) do
-            if line:find("screen Dialog is open but not ready", 1, true) then
+            if line:find("screen Unbuilt is open but not ready", 1, true) then
                 count = count + 1
             end
         end

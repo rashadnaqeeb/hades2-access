@@ -8,7 +8,8 @@ local game = dofile("tests/sim.lua")
 local ui = {}
 
 -- macOS key codes.
-ui.KEY = { Down = 125, Up = 126, Right = 124, Left = 123, Return = 36, Space = 49, Escape = 53, S = 1 }
+ui.KEY = { Down = 125, Up = 126, Right = 124, Left = 123, Return = 36, Space = 49, Escape = 53, S = 1,
+    Backspace = 51 }
 
 ui.TEXT = {
     MenuTitle = { "Boon of Zeus" },
@@ -33,7 +34,16 @@ ui.TEXT = {
     BoonInfo_BulletPoint = { "{$TempTextData.TraitName}" },
     Health = { "{!Icons.Health} Life" },
     HealButton = { "Restore 10{!Icons.Health}" },
+    NPC_Hecate_01 = { "Hecate", "Witch of the Crossroads" },
+    Hecate_0001 = { "Focus, Melinoë." },
+    Hecate_0002 = { "Again." },
+    Choice_Accept = { "{CF} GO TO HER" },
+    Choice_Decline = { "{CN} HOLD OFF" },
 }
+
+-- The game's Confirm and Cancel controls: Enter and Escape, A and B.
+ui.CONTROLS = "Confirm\t{CF}\t127\t\t50\t\nCancel\t{CN}\t0\t\t51\t"
+
 
 function ui.setup()
     local sim = game()
@@ -65,6 +75,43 @@ function ui.setup()
             return G[name](screen, button)
         end
         sim.calls[#sim.calls + 1] = { name = "pressed " .. name, args = button }
+    end
+    sim.options = {}
+    G.GetConfigOptionValue = function(args)
+        return sim.options[args.Name]
+    end
+    sim.pressed = {}
+    G.Hades2AccessNative.press_key = function(code)
+        sim.pressed[#sim.pressed + 1] = "key " .. code
+    end
+    G.Hades2AccessNative.press_button = function(button)
+        sim.pressed[#sim.pressed + 1] = "button " .. button
+    end
+    sim.controls = ui.CONTROLS
+    -- A line of a conversation, drawn as the game's DisplayTextLine draws
+    -- it (the waits for the player left out).
+    local next_id = 900
+    G.DisplayTextLine = function(screen, _, line)
+        if line.Append then
+            G.ModifyTextBox({ Id = screen.BackgroundId, Text = line.Text, RawText = line.RawText, Append = true })
+            return
+        end
+        G.Destroy({ Ids = { screen.BackgroundId, screen.NameplateId, screen.NameplateDescriptionId } })
+        screen.NameplateId, screen.NameplateDescriptionId = nil, nil
+        next_id = next_id + 3
+        screen.BackgroundId = next_id
+        if line.Speaker then
+            screen.NameplateId, screen.NameplateDescriptionId = next_id + 1, next_id + 2
+            G.CreateTextBox({ Id = screen.NameplateId, Text = line.Speaker })
+            G.CreateTextBox({ Id = screen.NameplateDescriptionId, Text = line.Speaker, UseDescription = true })
+        end
+        G.CreateTextBox({ Id = screen.BackgroundId, Text = line.Text, RawText = line.RawText })
+        screen.ChoiceIds = {}
+        for k, choice in ipairs(line.Choices or {}) do
+            local id = next_id + 100 + k
+            G.CreateTextBox({ Id = id, Text = choice })
+            screen.ChoiceIds[#screen.ChoiceIds + 1] = id
+        end
     end
     G.Keywords = { Echo = "Echo" }
     G.ActiveScreens = {}
@@ -116,6 +163,31 @@ function ui.open_boons(sim)
     G.CreateTextBox({ Id = 21, Text = "Boon_Upgrade" })
     G.SetAlpha({ Id = 21, Fraction = 0 })
     return screen
+end
+
+-- A conversation, as PlayTextLines opens it, before its first line.
+function ui.open_dialog(sim)
+    local G = sim.G
+    local screen = {
+        Name = "Dialog",
+        ChoiceIds = {},
+        ComponentData = {
+            ChoiceButtons = {
+                { X = 1350, Data = { ControlHotkeys = { "Cancel" } } },
+                { X = 950, Data = { ControlHotkeys = { "Confirm" } } },
+            },
+        },
+    }
+    G.ActiveScreens.Dialog = screen
+    G.ActiveScreenOrder[#G.ActiveScreenOrder + 1] = "Dialog"
+    return screen
+end
+
+-- Shows a line: { Cue, Speaker, Text (a text id), RawText, Append,
+-- Choices (text ids) }.
+function ui.line(sim, screen, line)
+    sim.G.DisplayTextLine(screen, {}, line)
+    sim.host.tick(0.016, 0)
 end
 
 function ui.press(sim, key, mods)

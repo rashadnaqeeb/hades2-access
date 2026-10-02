@@ -37,6 +37,7 @@ end
 local function new_box(args)
     return {
         text = args.Text,
+        raw = args.RawText,
         description = args.UseDescription == true,
         key = args.LuaKey,
         value = args.LuaValue,
@@ -109,7 +110,7 @@ end
 local function modify(id, args)
     local boxes = S.records[id]
     if not boxes then
-        if args.Text == nil then
+        if args.Text == nil and args.RawText == nil then
             return
         end
         on_create(setmetatable({ Id = id }, { __index = args }))
@@ -143,8 +144,8 @@ local function modify(id, args)
     if not box then
         return
     end
-    if args.Text ~= nil then
-        box.text = args.Text
+    if args.Text ~= nil or args.RawText ~= nil then
+        box.text, box.raw = args.Text, args.RawText
     end
     if args.UseDescription ~= nil then
         box.description = args.UseDescription == true
@@ -243,8 +244,12 @@ function textboxes.boxes(id)
     return id and S.records[id] or {}
 end
 
--- A box's text as a Message.
+-- A box's text as a Message. A box given RawText (written-out text, such as
+-- a dialogue line with no text entry) and no text id reads as written.
 function textboxes.message(box)
+    if box.text == nil and box.raw ~= nil then
+        return message.raw(box.raw)
+    end
     local data = nil
     if box.value ~= nil then
         data = { [box.key or "TooltipData"] = box.value }
@@ -276,7 +281,7 @@ function textboxes.lines(id)
     while i <= #boxes do
         local box = boxes[i]
         local next_box = boxes[i + 1]
-        if not box.faded and box.text ~= nil then
+        if not box.faded and (box.text ~= nil or box.raw ~= nil) then
             local target = box.hidden and hidden or visible
             if textboxes.stat_pair(box, next_box) then
                 target[#target + 1] = textboxes.stat_line(box, next_box)
