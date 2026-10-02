@@ -51,6 +51,8 @@ const FUNCTIONS: &[(&CStr, lua::CFunction)] = &[
     (c"game_text_status", game_text_status),
     (c"menu_events", menu_events),
     (c"controls", controls_list),
+    (c"menu_texts", menu_texts),
+    (c"menu_refocus", menu_refocus),
     (c"gamepad_glyphs", gamepad_glyphs),
 ];
 
@@ -378,3 +380,26 @@ unsafe extern "C" fn gamepad_glyphs(state: *mut c_void) -> c_int {
         1
     })
 }
+
+/// `menu_texts()`: the text boxes of the C++ menu screen in focus, one per
+/// line (see `menus::screen_texts`), or nil when it has closed.
+unsafe extern "C" fn menu_texts(state: *mut c_void) -> c_int {
+    with_args(state, |args| {
+        match menus::screen_texts() {
+            Some(text) => args.push_string(&text),
+            None => args.push_nil(),
+        }
+        1
+    })
+}
+
+/// `menu_refocus()`: reports the focus of the newest open C++ menu screen
+/// as a focus event, for when a dialog over it has closed; returns whether
+/// there was one (see `menus::refocus`).
+unsafe extern "C" fn menu_refocus(state: *mut c_void) -> c_int {
+    with_args(state, |args| {
+        args.push_boolean(menus::refocus());
+        1
+    })
+}
+

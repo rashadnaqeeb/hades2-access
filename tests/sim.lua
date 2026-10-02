@@ -80,6 +80,12 @@ local function game()
         controls = function()
             return sim.controls or ""
         end,
+        menu_texts = function()
+            return sim.menu_texts
+        end,
+        menu_refocus = function()
+            return false
+        end,
         gamepad_glyphs = function()
             return sim.gamepad == true
         end,

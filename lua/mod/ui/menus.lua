@@ -35,6 +35,12 @@
 -- The first focus on a new screen (told by the screen a button belongs
 -- to) is spoken only once it has held for a moment: as a screen opens, the
 -- game can pass focus through a component on its way to the real one.
+-- It is spoken after the screen's own text (native menu_texts: its title,
+-- a dialog's message) and before text about the focused item (a hint box,
+-- told by its name in the screen's layout: FOCUS_TEXTS). Any of that text
+-- that changes later (an error under the pause menu) is spoken as it
+-- changes. Text the focus readout already said (a description box) is
+-- left out.
 --
 -- The game's menus go back with Escape and change a choice only with A and
 -- D; while a C++ menu has the keys, Backspace and the left and right
@@ -60,6 +66,8 @@ local frame = 0
 local remapping = false
 local screen = "" -- the screen of the last focused button
 local pending = nil -- { say, at }: a focus on a new screen, not yet spoken
+local heard = "" -- what has been said about the focus since it landed
+local texts = nil -- the focused screen's texts as last read, by position
 
 local FIELDS = { "kind", "name", "option", "label", "label_id", "shown", "index", "screen" }
 local EVENTS = { focus = true, edit = true, done = true, value = true }
@@ -223,6 +231,40 @@ local function same_control(a, b)
     return a ~= nil and b ~= nil and a.kind == b.kind and a.name == b.name and a.option == b.option
 end
 
+-- Says a message about the focus, interrupting; it counts as heard.
+local function say_heard(msg)
+    heard = heard .. "\n" .. msg:resolve()
+    speech.say(msg, { interrupt = true })
+end
+
+-- A screen's text boxes that tell about the focused item rather than the
+-- screen, by the name the screen's layout gives them: spoken after the
+-- focus.
+local FOCUS_TEXTS = {
+    DescriptionBox = true, -- the focused option's description
+    LastSaveTimeHint = true, -- under the pause menu's Quit
+    EasyModeLabel = true, -- a save slot's God Mode mark
+}
+
+-- The focused screen's texts by position, as { name, text } with the text
+-- cleaned, or nil once it has closed.
+local function screen_texts()
+    local source = native.menu_texts()
+    if source == nil then
+        return nil
+    end
+    local list = {}
+    for line in source:gmatch("[^\n]+") do
+        local name, text = line:match("^([^\t]*)\t[^\t]*\t(.*)$")
+        list[#list + 1] = { name = name or "", text = message.raw(text or ""):resolve() }
+    end
+    return list
+end
+
+local function unheard(text)
+    return text ~= "" and not heard:find(text, 1, true)
+end
+
 -- Each handler returns what to say, or nil.
 local HANDLERS = {
     focus = function(event)
@@ -238,6 +280,7 @@ local HANDLERS = {
         if event.screen ~= "" then
             screen = event.screen
         end
+        heard = ""
         if new_screen then
             pending = { say = say, at = native.clock() + SETTLE }
             return nil
@@ -290,8 +333,39 @@ function menus.load(input)
     remapping = false
     screen = ""
     pending = nil
+    heard = ""
+    texts = nil
     -- Events from before this load are stale.
     native.menu_events()
+end
+
+-- Speaks text the focused screen changes, beyond what the focus said.
+local function follow_screen_text()
+    local now = screen_texts()
+    if now == nil then
+        -- Closed: the next focus on it, reopened, is a new screen. A
+        -- screen under it (the pause menu under a dialog) has focus back
+        -- without the game saying so; native reports it.
+        if screen ~= "" then
+            native.menu_refocus()
+        end
+        screen = ""
+        texts = nil
+        return
+    end
+    local changed = {}
+    for i, entry in ipairs(now) do
+        local old = texts and texts[i]
+        if texts and (not old or entry.text ~= old.text) and unheard(entry.text) then
+            changed[#changed + 1] = message.raw(entry.text)
+        end
+    end
+    texts = now
+    if #changed > 0 then
+        local msg = message.join(", ", table.unpack(changed))
+        heard = heard .. "\n" .. msg:resolve()
+        speech.say(msg)
+    end
 end
 
 function menus.tick()
@@ -308,13 +382,34 @@ function menus.tick()
             end
         end
         if say then
-            speech.say(say, { interrupt = true })
+            say_heard(say)
         end
         return
     end
-    if pending and native.clock() >= pending.at then
-        speech.say(pending.say, { interrupt = true })
-        pending = nil
+    if pending then
+        if native.clock() >= pending.at then
+            -- The screen's text first, then the focus.
+            -- The screen's own text, the focus, then text about the focus.
+            heard = pending.say:resolve()
+            texts = screen_texts() or {}
+            local before, after = {}, {}
+            for _, entry in ipairs(texts) do
+                if unheard(entry.text) then
+                    local list = FOCUS_TEXTS[entry.name] and after or before
+                    list[#list + 1] = message.raw(entry.text)
+                end
+            end
+            before[#before + 1] = pending.say
+            for _, part in ipairs(after) do
+                before[#before + 1] = part
+            end
+            pending = nil
+            say_heard(message.join(", ", table.unpack(before)))
+        end
+        return
+    end
+    if frame % POLL_FRAMES == 0 then
+        follow_screen_text()
     end
     -- What shows no value text is followed through its config option, and
     -- a key binding row through its control.
@@ -328,7 +423,7 @@ function menus.tick()
         local text = value and value:resolve()
         if text and text ~= last_value then
             last_value = text
-            speech.say(menus.value_with_help(focus), { interrupt = true })
+            say_heard(menus.value_with_help(focus))
         end
     elseif not followed then
         remapping = false

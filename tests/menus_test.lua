@@ -235,3 +235,58 @@ test("the first focus on a new screen is spoken once it holds, so a passing one 
     eq(sim.spoken, { "! Slot 3, ( Empty Save Slot ), button" })
 end)
 
+
+test("a new screen's text is read before its focus, and text it changes later is read", function()
+    local sim = setup()
+    sim.time = 10
+    sim.menu_texts = "TitleText\t\tPaused\nDescriptionBox\tPauseScreen_Resume\tclose this screen and proceed.\n"
+    focus(sim, "button", "ResumeButton", "", "Continue", "PauseScreen_Resume", "", "0", "a1")
+    sim.time = 10.2
+    ticks(sim, 1)
+    eq(sim.spoken, { "! Paused, Continue, button, close this screen and proceed." })
+    sim.spoken = {}
+    sim.menu_texts = "TitleText\t\tPaused\nLastSaveTimeHint\tPauseScreen_GiveUp_DeathArea\tthe night is young and cannot be undone.\n"
+    ticks(sim, 6)
+    eq(sim.spoken, { "the night is young and cannot be undone." })
+    sim.spoken = {}
+    ticks(sim, 6)
+    eq(sim.spoken, {})
+end)
+
+test("a dialog's message is read with its first button", function()
+    local sim = setup()
+    sim.time = 10
+    sim.menu_texts = "TitleText\t\tQuit for Now?\nPromptText\t\tYou will return to the Main Menu.\n"
+    focus(sim, "button", "ConfirmButton", "", "OK", "", "", "0", "d4")
+    sim.time = 10.2
+    ticks(sim, 1)
+    eq(sim.spoken, { "! Quit for Now?, You will return to the Main Menu., OK, button" })
+end)
+
+test("a screen reopened is new again: its text comes before its focus", function()
+    local sim = setup()
+    sim.time = 10
+    sim.menu_texts = "TitleText\t\tPaused\n"
+    focus(sim, "button", "ResumeButton", "", "Continue", "", "", "0", "a1")
+    sim.time = 10.2
+    ticks(sim, 6)
+    sim.menu_texts = nil
+    ticks(sim, 6)
+    sim.menu_texts = "TitleText\t\tPaused\n"
+    focus(sim, "button", "ResumeButton", "", "Continue", "", "", "0", "a1")
+    eq(sim.spoken, {})
+    sim.time = 10.4
+    ticks(sim, 1)
+    eq(sim.spoken, { "! Paused, Continue, button" })
+end)
+
+test("text about the focused item follows it, the screen's own text comes first", function()
+    local sim = setup()
+    sim.time = 10
+    sim.menu_texts = "TitleText\t\tPaused\nLastSaveTimeHint\t\tprogress saved 27 minutes ago.\n"
+    focus(sim, "button", "ExitButton", "", "Quit", "", "", "0", "a1")
+    sim.time = 10.2
+    ticks(sim, 1)
+    eq(sim.spoken, { "! Paused, Quit, button, progress saved 27 minutes ago." })
+end)
+

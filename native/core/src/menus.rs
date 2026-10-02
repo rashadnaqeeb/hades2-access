@@ -60,6 +60,20 @@ const TEXT_BOX_TEXT: usize = 0x5a8;
 const TEXT_BOX_TEXT_ID: usize = 0x5c0;
 const REMAP_CONTROL: usize = 0x5c0;
 const BUTTON_SCREEN: usize = 0x5a0;
+/// `GameScreen` + 0x48: its `ScreenManager` (`ScreenManager::AddScreen`
+/// stores it); `ScreenManager` + 0x48: the open screens, an
+/// `eastl::vector<GameScreen*>`.
+const SCREEN_MANAGER: usize = 0x48;
+const MANAGER_SCREENS: usize = 0x48;
+/// `MenuScreen` + 0xc8: its components, an `eastl::vector<GUIComponent*>`
+/// (each screen's `CreateComponents` adds to it).
+const SCREEN_COMPONENTS: usize = 0xc8;
+/// `MenuScreen` + 0x1b0: its selected component (`SelectComponent`).
+const SCREEN_SELECTED: usize = 0x1b0;
+/// Screens remembered for [`refocus`].
+const MAX_SEEN_SCREENS: usize = 8;
+const MAX_SCREENS: usize = 64;
+const MAX_COMPONENTS: usize = 1024;
 /// The save slot screen's lists of buttons, each in slot order.
 const PROFILE_SLOT_LISTS: [usize; 2] = [0x2d0, 0x300];
 const MAX_SLOTS: usize = 64;
@@ -187,6 +201,13 @@ struct Focus {
 
 static EVENTS: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
 
+/// The screen of the last focused button and its screen manager, as
+/// addresses. The screen is read only while the manager still lists it.
+static SCREEN: Mutex<(usize, usize)> = Mutex::new((0, 0));
+
+/// The screens focus has been on, newest last, with their manager.
+static SEEN_SCREENS: Mutex<Vec<(usize, usize)>> = Mutex::new(Vec::new());
+
 /// Called by the loader's hook when a menu component gains focus.
 ///
 /// # Safety
@@ -249,6 +270,23 @@ unsafe fn report(event: &str, component: *const u8, is_button: bool) {
     if let Ok(mut shown) = SHOWN.lock() {
         // Every event is about the focused control.
         *shown = (component as usize, focus.value.clone());
+    }
+    if focus.screen != 0 {
+        // SAFETY: the focused button's screen is live during its hook.
+        let manager = unsafe { (focus.screen as *const u8).add(SCREEN_MANAGER).cast::<usize>().read() };
+        if manager != 0
+            && manager.is_multiple_of(align_of::<usize>())
+            && let Ok(mut screen) = SCREEN.lock()
+        {
+            *screen = (focus.screen, manager);
+            if let Ok(mut seen) = SEEN_SCREENS.lock() {
+                seen.retain(|entry| entry.0 != focus.screen);
+                seen.push((focus.screen, manager));
+                if seen.len() > MAX_SEEN_SCREENS {
+                    seen.remove(0);
+                }
+            }
+        }
     }
     log::log(&format!(
         "menu {event}: {} {:?} option {:?} label {:?} ({:?}) value {:?} index {}",
@@ -407,3 +445,97 @@ unsafe fn describe(component: *const u8, is_button: bool) -> Focus {
         }
     }
 }
+
+/// The text boxes of the screen the last focused button belongs to, in the
+/// screen's order, one per line: its data name (as the screen's layout
+/// names it, such as `TitleText`), the text id, the text, separated by
+/// tabs. None when that screen has closed.
+pub fn screen_texts() -> Option<String> {
+    let expected = TABLES.get().and_then(|tables| tables.text_box)?;
+    let (screen, manager) = SCREEN.lock().map(|screen| *screen).ok()?;
+    if screen == 0 {
+        return None;
+    }
+    // SAFETY: the manager lives as long as the game; the screen is read
+    // only while the manager lists it as open, and its components while
+    // they are in its list.
+    unsafe {
+        if !is_open(screen, manager) {
+            return None;
+        }
+        let mut text = String::new();
+        for component in pointers((screen as *const u8).add(SCREEN_COMPONENTS), MAX_COMPONENTS) {
+            if component == 0 || !component.is_multiple_of(align_of::<usize>()) {
+                continue;
+            }
+            let component = component as *const u8;
+            if component.cast::<usize>().read() != expected {
+                continue;
+            }
+            text.push_str(&field(&read_string(component.add(COMPONENT_DATA_NAME))));
+            text.push('\t');
+            text.push_str(&field(&read_string(component.add(TEXT_BOX_TEXT_ID))));
+            text.push('\t');
+            text.push_str(&field(&read_string(component.add(TEXT_BOX_TEXT))));
+            text.push('\n');
+        }
+        Some(text)
+    }
+}
+
+/// The pointers in an `eastl::vector` of pointers, or none if it looks
+/// wrong.
+///
+/// # Safety
+/// `vector` must point at a live `eastl::vector` of pointers.
+unsafe fn pointers(vector: *const u8, max: usize) -> Vec<usize> {
+    // SAFETY: as the caller guarantees.
+    unsafe {
+        let (begin, end) = eastl::vector_bounds(vector);
+        if begin == 0 || end < begin || (end - begin) % 8 != 0 || (end - begin) / 8 > max {
+            return Vec::new();
+        }
+        (begin..end).step_by(8).map(|at| (at as *const usize).read()).collect()
+    }
+}
+
+/// Whether the screen manager lists `screen` as open.
+///
+/// # Safety
+/// `manager` must be the game's screen manager.
+unsafe fn is_open(screen: usize, manager: usize) -> bool {
+    // SAFETY: as the caller guarantees.
+    unsafe { pointers((manager as *const u8).add(MANAGER_SCREENS), MAX_SCREENS).contains(&screen) }
+}
+
+/// Reports the selected component of the newest screen focus has been on
+/// that is still open, as a focus event: the game moves focus back without
+/// selecting anything when a dialog over a screen closes. Returns whether
+/// it found one.
+pub fn refocus() -> bool {
+    let Some(tables) = TABLES.get() else { return false };
+    let seen = SEEN_SCREENS.lock().map(|seen| seen.clone()).unwrap_or_default();
+    for (screen, manager) in seen.into_iter().rev() {
+        // SAFETY: a screen is read only while the manager lists it; its
+        // selected component only once its virtual table is a known
+        // component's, and a button only when it names this screen.
+        unsafe {
+            if !is_open(screen, manager) {
+                continue;
+            }
+            let selected = (screen as *const u8).add(SCREEN_SELECTED).cast::<*const u8>().read();
+            if selected.is_null() || !(selected as usize).is_multiple_of(align_of::<usize>()) {
+                continue;
+            }
+            let table = selected.cast::<usize>().read();
+            let Some(&(_, kind)) = tables.kinds.iter().find(|(address, _)| *address == table) else { continue };
+            if matches!(kind, Kind::Button | Kind::Remap) && button_screen(selected) as usize != screen {
+                continue;
+            }
+            report("focus", selected, matches!(kind, Kind::Button | Kind::Remap));
+            return true;
+        }
+    }
+    false
+}
+
