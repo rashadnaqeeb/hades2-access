@@ -38,6 +38,7 @@ pub fn frame() {
     measure_rate(frames);
     crate::lua::on_frame();
     crate::bridge::on_frame();
+    crate::menus::on_frame();
     #[cfg(feature = "devserver")]
     crate::devserver::pump();
 }

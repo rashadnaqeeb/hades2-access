@@ -5,12 +5,13 @@
 //! variables and disable library validation, so an ad-hoc signed dylib loads.
 //! This crate holds only what is inherently macOS: the dylib constructor, the
 //! Objective-C method replacements (frame tick, keyboard), dyld interposing
-//! (gamepad), and the Mach-O symbol reader.
+//! (gamepad), the C++ menu hook, and the Mach-O symbol reader.
 //! Everything else lives in `hades2access-core`.
 
 use hades2access_core::{log, lua, paths, speech};
 
 mod input;
+mod menus;
 mod objc;
 mod swizzle;
 mod symbols;
@@ -38,6 +39,7 @@ extern "C" fn init() {
     resolve_lua();
     swizzle::install();
     input::install();
+    menus::install();
     #[cfg(feature = "devserver")]
     hades2access_core::devserver::start_if_enabled();
 }

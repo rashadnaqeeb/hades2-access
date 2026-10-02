@@ -14,6 +14,7 @@ pub mod devserver;
 pub mod input;
 pub mod log;
 pub mod lua;
+pub mod menus;
 pub mod paths;
 pub mod speech;
 pub mod tick;
