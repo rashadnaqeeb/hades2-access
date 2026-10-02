@@ -4,9 +4,11 @@
 -- outside the module (wraps go with the host's handlers; native state such
 -- as swallowed keys is undone here), or a reload doubles it.
 --
--- The tick runs one ordered pipeline: language, screens (which decide the
--- live input categories), input, then the systems later phases add
--- (world, audio).
+-- The tick runs one ordered pipeline: language, the C++ menus, screens
+-- (which decide the live input categories), input, then the systems later
+-- phases add (world, audio). Each stage runs under the host's error guard
+-- on its own, so a failing stage (a broken screen) never stops the others
+-- (the keys).
 
 local gametext = require("mod.gametext")
 local json = require("core.json")
@@ -14,6 +16,7 @@ local language = require("mod.language")
 local locale = require("core.locale")
 local log = require("core.log")
 local input = require("mod.input")
+local menus = require("mod.ui.menus")
 local native = require("mod.native")
 local screens = require("mod.ui.screens")
 local settings = require("mod.settings")
@@ -22,7 +25,18 @@ local textboxes = require("mod.textboxes")
 
 local main = {}
 
-function main.load(host)
+local host = nil
+
+-- The tick's stages, in order.
+local STAGES = {
+    { "language tick", language.tick },
+    { "menus tick", menus.tick },
+    { "screens tick", screens.tick },
+    { "input tick", input.tick },
+}
+
+function main.load(loading_host)
+    host = loading_host
     log.set_sink(function(line)
         native.log(line)
     end)
@@ -31,14 +45,15 @@ function main.load(host)
     input.load()
     speech.load(input)
     textboxes.load(host)
+    menus.load()
     screens.load(input)
     log.info("module loaded")
 end
 
 function main.tick()
-    language.tick()
-    screens.tick()
-    input.tick()
+    for _, stage in ipairs(STAGES) do
+        host.call(stage[1], stage[2])
+    end
 end
 
 function main.dispose()

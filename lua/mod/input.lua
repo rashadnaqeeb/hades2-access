@@ -61,7 +61,7 @@ end
 local function perform(action)
     local ok, err = xpcall(action.perform, debug.traceback)
     if not ok then
-        log.error("action %s failed: %s", action.id, tostring(err))
+        log.report("action " .. action.id, err)
     end
 end
 

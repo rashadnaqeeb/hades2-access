@@ -28,16 +28,17 @@
 --   type        control type (core.graph.controls.types), or nil
 --   ref         a value naming the game thing this control stands for (a
 --               component id), by which the cursor finds it again
+--   source      function returning the snapshot the parts read (see
+--               core.graph.controls)
 --   land_group  rows of one list: when the focused row vanishes, focus
 --               lands on the nearest survivor of the same group
---   column      the column in a table row (0 the row's main cell), or nil
 --   activate    function for the confirm button
 --   adjust      function(sign) for left and right (sliders); they then
 --               adjust instead of moving
---   feedback    function returning what to say after activate or adjust
+--   feedback    function(snapshot) returning what to say after activate
+--               or adjust
 --   land        function called when focus lands here (moving the game's
 --               cursor to match)
---   land_here   function: true if a fresh screen should land here
 -- Keys are strings, unique within one build.
 
 local builder = {}

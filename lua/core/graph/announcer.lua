@@ -18,6 +18,10 @@
 -- are not part of the readout: deferred() gives them, for the navigator to
 -- speak after a pause.
 --
+-- A control with a source (core.graph.controls) is read from one snapshot
+-- per readout. A part whose function fails is silent and reported, so one
+-- broken part never silences the rest.
+--
 -- Everything returned is a core.message Message, resolved when spoken.
 
 local message = require("core.message")
@@ -26,7 +30,8 @@ local announcer = {}
 
 -- Hooks the mod sets (all optional):
 -- position(index, count) -> Message; expansion(expanded) -> Message;
--- filter(type, part) -> false to silence a part.
+-- filter(type, part) -> false to silence a part; report(context, err) for
+-- a part or source that failed.
 local hooks = {}
 
 function announcer.configure(options)
@@ -43,11 +48,37 @@ local function to_message(value)
     return message.raw(value)
 end
 
--- A part's current text as a Message, or nil.
-function announcer.part_text(part)
+local function report(context, err)
+    if hooks.report then
+        hooks.report(context, err)
+    end
+end
+
+-- A node's snapshot for one readout (its control's source), or nil.
+function announcer.snapshot(node)
+    local source = node.control.source
+    if not source then
+        return nil
+    end
+    local ok, snapshot = xpcall(source, debug.traceback)
+    if not ok then
+        report("source of " .. tostring(node.key), snapshot)
+        return nil
+    end
+    return snapshot
+end
+
+-- A part's current text as a Message, or nil. snapshot: the node's
+-- snapshot (announcer.snapshot), passed to a part function.
+function announcer.part_text(part, snapshot)
     local text = part.text
     if type(text) == "function" then
-        text = text()
+        local ok, value = xpcall(text, debug.traceback, snapshot)
+        if not ok then
+            report("part " .. tostring(part.kind), value)
+            return nil
+        end
+        text = value
     end
     return to_message(text)
 end
@@ -138,10 +169,11 @@ function announcer.leaf(node)
     local order = node.control.type and node.control.type.order
     local slot = order and order_index(order, "position") or math.huge
     local tail = {}
-    if node.expandable and hooks.expansion and not node.control.speaks_expansion then
+    if node.expandable and hooks.expansion then
         tail[#tail + 1] = hooks.expansion(node.expanded == true)
     end
     tail[#tail + 1] = auto_position(node)
+    local snapshot = announcer.snapshot(node)
     local pieces = {}
     local placed = false
     for _, part in ipairs(announcer.effective_parts(node)) do
@@ -154,7 +186,7 @@ function announcer.leaf(node)
                 pieces[#pieces + 1] = piece
             end
         end
-        pieces[#pieces + 1] = announcer.part_text(part)
+        pieces[#pieces + 1] = announcer.part_text(part, snapshot)
         ::continue::
     end
     if not placed then
@@ -171,10 +203,11 @@ end
 
 -- What a control says after a pause (its tooltips), or nil.
 function announcer.deferred(node)
+    local snapshot = announcer.snapshot(node)
     local pieces = {}
     for _, part in ipairs(announcer.effective_parts(node)) do
         if DEFERRED[part.kind] then
-            pieces[#pieces + 1] = announcer.part_text(part)
+            pieces[#pieces + 1] = announcer.part_text(part, snapshot)
         end
     end
     local joined = message.join(", ", table.unpack(pieces, 1, #pieces))
@@ -187,7 +220,7 @@ end
 -- The first part's text, resolved: the control's label.
 function announcer.label(node)
     local first = node.control.parts[1]
-    local text = first and announcer.part_text(first)
+    local text = first and announcer.part_text(first, announcer.snapshot(node))
     return text and text:resolve() or nil
 end
 
@@ -198,6 +231,16 @@ local function path_of(node)
         node = node.parent
     end
     return path
+end
+
+-- The keys of a node's levels, outermost first: what compose needs to know
+-- of where focus was, kept between frames instead of the node.
+function announcer.path(node)
+    local keys = {}
+    for i, level in ipairs(path_of(node)) do
+        keys[i] = level.key
+    end
+    return keys
 end
 
 -- A level is skipped when the next level's readout starts with its label
@@ -213,16 +256,17 @@ local function duplicates_next(label, next_label)
     return after == "" or after == ","
 end
 
--- The readout for landing on `to` from `from` (nil: from nothing, so the
--- whole path is read), led by the crossed edge's label if any.
-function announcer.compose(from, to, edge_label)
+-- The readout for landing on `to` from the levels in `from_path`
+-- (announcer.path of where focus was; nil: from nothing, so the whole path
+-- is read), led by the crossed edge's label if any.
+function announcer.compose(from_path, to, edge_label)
     if not to then
         return nil
     end
     local to_path = path_of(to)
-    local from_path = from and path_of(from) or {}
+    from_path = from_path or {}
     local shared = 0
-    while shared < #from_path and shared < #to_path and from_path[shared + 1].key == to_path[shared + 1].key do
+    while shared < #from_path and shared < #to_path and from_path[shared + 1] == to_path[shared + 1].key do
         shared = shared + 1
     end
     local pieces = { edge_label }

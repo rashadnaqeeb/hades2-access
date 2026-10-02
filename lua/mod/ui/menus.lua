@@ -18,6 +18,7 @@ local POLL_FRAMES = 6
 
 local focus = nil -- the last focus event
 local last_value = nil
+local frame = 0
 
 local function parse(line)
     local fields = {}
@@ -70,11 +71,13 @@ end
 function menus.load()
     focus = nil
     last_value = nil
+    frame = 0
     -- Events from before this load are stale.
     native.menu_events()
 end
 
-function menus.tick(frame)
+function menus.tick()
+    frame = frame + 1
     local events = native.menu_events()
     if events ~= "" then
         for line in events:gmatch("[^\n]+") do

@@ -7,7 +7,7 @@
 -- way to fill the item. Fields (Messages, or functions returning one,
 -- unless noted):
 --   name         what it is called (the label)
---   kind         its rarity, rank or kind ("Rare", "Aspect")
+--   rarity       its rarity or rank ("Rare", "Duo with Hera")
 --   value        a level, count or cost
 --   state        equipped, purchased, will replace X (live)
 --   disabled     why it cannot be chosen now (live)
@@ -24,7 +24,8 @@
 -- Everything is spoken on focus, in that order, with the position before
 -- the description, and the keyword definitions after a pause: the game is
 -- played with a controller, so nothing waits behind an extra key, and
--- moving on interrupts what is left.
+-- moving on interrupts what is left. PARTS below is the whole mapping from
+-- item fields to what the control speaks.
 
 local controls = require("core.graph.controls")
 local gametext = require("mod.gametext")
@@ -51,19 +52,11 @@ function info.keywords(item)
     for _, note in ipairs(item.notes or {}) do
         texts[#texts + 1] = note
     end
-    local flat = {}
+    local leaves = {}
     for _, msg in pairs(texts) do
-        if message.is(msg) then
-            if msg.kind == "join" then
-                for _, part in ipairs(msg.parts) do
-                    flat[#flat + 1] = part
-                end
-            else
-                flat[#flat + 1] = msg
-            end
-        end
+        message.leaves(msg, leaves)
     end
-    return gametext.keywords_of(flat)
+    return gametext.keywords_of(leaves)
 end
 
 -- What follows the description: lines, notes and flavor, as one Message.
@@ -93,38 +86,50 @@ function info.tooltips(item)
     return message.join(", ", table.unpack(pieces, 1, #pieces))
 end
 
--- A control for an item: the item itself, or a function returning it,
--- read afresh each time the control speaks (for an entry whose game
--- component comes and goes, as a list turns its pages). extra: further
--- control fields (ref, land, activate, land_group, ...).
-function info.control(item, extra)
-    local get = type(item) == "function" and item or function()
-        return item
-    end
-    local function field(name)
-        return function()
-            return value_of(get()[name])
+-- A part reading the item snapshot, silent when there is none (its
+-- source failed and was reported).
+local function from_item(read)
+    return function(item)
+        if item ~= nil then
+            return read(item)
         end
     end
+end
+
+local function field(name)
+    return from_item(function(item)
+        return value_of(item[name])
+    end)
+end
+
+-- Item fields to control parts (core.graph.controls), each read from the
+-- item snapshot the control takes once per readout. Live parts are
+-- watched while the cursor stays.
+local PARTS = {
+    { kind = "label", text = field("name") },
+    { kind = "value", text = field("rarity") },
+    { kind = "value", text = field("value"), live = true },
+    { kind = "state", text = field("state"), live = true },
+    { kind = "disabled", text = field("disabled"), live = true },
+    { kind = "description", text = field("description") },
+    { kind = "details", text = from_item(info.details) },
+    { kind = "panel", text = field("panel"), live = true },
+    { kind = "tooltips", text = from_item(info.tooltips) },
+}
+
+-- A control for an item: the item itself, or a function returning it,
+-- read afresh for each readout (for an entry whose game component comes
+-- and goes, as a list turns its pages). extra: further control fields
+-- (ref, land, activate, land_group, ...; see game.bind).
+function info.control(item, extra)
     local spec = {
-        label = field("name"),
-        value = field("kind"),
-        state = field("state"),
-        disabled = field("disabled"),
-        description = field("description"),
-        details = function()
-            return info.details(get())
+        source = type(item) == "function" and item or function()
+            return item
         end,
-        tooltips = function()
-            return info.tooltips(get())
-        end,
-        parts = {
-            { kind = "value", text = field("value"), live = true },
-            { kind = "details", text = field("panel"), live = true },
-        },
+        parts = PARTS,
     }
-    for key, field in pairs(extra or {}) do
-        spec[key] = field
+    for key, value in pairs(extra or {}) do
+        spec[key] = value
     end
     return controls.item(spec)
 end

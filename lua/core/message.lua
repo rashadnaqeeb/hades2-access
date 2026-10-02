@@ -113,6 +113,27 @@ Message.__concat = function(a, b)
     return message.join(" ", a, b)
 end
 
+-- Every message a message is built from, at any depth (the parts of joins
+-- and the variables of templates), joins left out: for finding what a
+-- composed text refers to, such as the keywords in its game text.
+function message.leaves(msg, into)
+    into = into or {}
+    if not message.is(msg) then
+        return into
+    end
+    if msg.kind == "join" then
+        for _, part in ipairs(msg.parts) do
+            message.leaves(part, into)
+        end
+        return into
+    end
+    into[#into + 1] = msg
+    for _, value in pairs(msg.vars or {}) do
+        message.leaves(value, into)
+    end
+    return into
+end
+
 -- The text before cleaning: templates filled, game text looked up.
 function Message:resolve_raw()
     local kind = self.kind

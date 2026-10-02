@@ -184,3 +184,17 @@ Recorded once here; from now on the code is the record.
 - Moving the game's cursor (TeleportCursor) did not run hover handlers with the mouse in use, so info panels stayed empty; landing now also runs the screen's mouse-off and mouse-over handlers itself, in a game thread (which runs at once up to its first wait).
 - Open: boon requirements are read as the game draws them, with "owned" added per boon. A satisfied requirement is shown only by colour and is not said, and a duo's two lists run together with no break or god named. Both need the mod's own wording; to revisit with the readout settings.
 
+
+### 2026-10-02: UI structure review
+
+Reviewed the UI code before adding more screens, so new screens build on shared pieces and a bug is fixed in one place. Changes:
+
+- Errors stay where they happen. Each stage of the module's tick (language, C++ menus, screens, input) runs under the host's guard on its own; before, a failing screen stopped the input stage too, so every key went dead. An adapter that fails while building is reported once and its screen is read by the fallback until it closes. A failing part of a readout is silent and reported, and the rest is read. Repeated errors are logged once (`log.report`).
+- Adapters share their plumbing: `game.component` finds a component afresh, `game.bind` gives a control the hover on landing and the press on activate, and `fallback.buttons` gives the plain buttons beside what an adapter reads itself. Boon choice and the boon list now state only what is particular to them.
+- One stat-line rule (`textboxes.stat_pair`), used by both the fallback's lines and the boon reader.
+- A control can read one snapshot per readout (`source`), so a boon is read from its text boxes once per readout rather than once per part (about ten times a frame on the boon list before). The mapping from item fields to spoken parts is one table in `info.lua`. The item field `kind` is now `rarity`, and an info panel is its own part kind, `panel`.
+- Readout wiring is in `mod/ui/presentation.lua`: the tooltip delay is a hook the navigator asks each time, ready to become a setting with role words and positions.
+- Removed what nothing used, from the wotr-access port: table columns (which shared a name with side-by-side columns), `land_here`, `speaks_expansion`, suggested moves and focus by key. Rows, raw nodes and groups stay, for grids such as the arcana and for the Codex.
+- Keywords are found at any depth of a composed text (`message.leaves`), such as inside a duo's "with" wording.
+- The navigator keeps only keys between frames, not nodes. The C++ menus tick from the module's tick rather than the screen manager's.
+- The screen tests are split per adapter, with fixtures in `tests/ui.lua`. 96 tests pass. Not yet run in the game.

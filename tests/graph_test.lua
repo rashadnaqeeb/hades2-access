@@ -205,8 +205,8 @@ test("the announcer reads entered contexts, then the control and its position", 
     b:pop()
     local r = b:build()
     eq(announcer.compose(nil, r.nodes.a):resolve(), "Boons, list, Bolt, rare, 1 of 2")
-    eq(announcer.compose(r.nodes.a, r.nodes.b):resolve(), "Strike, 2 of 2")
-    eq(announcer.compose(r.nodes.b, r.nodes.title):resolve(), "Title")
+    eq(announcer.compose(announcer.path(r.nodes.a), r.nodes.b):resolve(), "Strike, 2 of 2")
+    eq(announcer.compose(announcer.path(r.nodes.b), r.nodes.title):resolve(), "Title")
 end)
 
 test("the announcer orders parts by the control type and skips empty ones", function()
@@ -309,4 +309,78 @@ test("a covered screen keeps its place; a closed one is forgotten", function()
     nav:attach(first)
     nav:tick(4)
     eq(spoken[#spoken], "A, 1 of 2")
+end)
+
+test("a control with a source reads one snapshot per readout", function()
+    setup()
+    local reads = 0
+    local b = builder.new()
+    b:add("pom", controls.item({
+        source = function()
+            reads = reads + 1
+            return { name = "Pom", level = 3 }
+        end,
+        label = function(thing)
+            return thing.name
+        end,
+        value = function(thing)
+            return "level " .. thing.level
+        end,
+    }))
+    local r = b:build()
+    eq(announcer.compose(nil, r.nodes.pom):resolve(), "Pom, level 3")
+    eq(reads, 1)
+end)
+
+test("a failing part is silent and reported; the rest is still read", function()
+    setup()
+    local reported = {}
+    announcer.configure({
+        report = function(context)
+            reported[#reported + 1] = context
+        end,
+    })
+    local b = builder.new()
+    b:add("x", controls.item({ label = "Bolt", description = function()
+        error("broken")
+    end, state = "equipped" }))
+    local r = b:build()
+    eq(announcer.compose(nil, r.nodes.x):resolve(), "Bolt, equipped")
+    eq(reported, { "part description" })
+end)
+
+test("tooltips wait for the delay the hook gives, and none without it", function()
+    setup()
+    local now, delay = 0, 2
+    local spoken = {}
+    local nav = navigator.new({
+        say = function(msg)
+            spoken[#spoken + 1] = msg:resolve()
+        end,
+        clock = function()
+            return now
+        end,
+        tooltip_delay = function()
+            return delay
+        end,
+    })
+    nav:attach({ key = "s", build = function(_, b)
+        b:add("a", controls.item({ label = "A", tooltips = "about A" }))
+    end })
+    nav:tick(1)
+    now = 1.9
+    nav:tick(2)
+    eq(spoken, { "A" })
+    now = 2.1
+    nav:tick(3)
+    eq(spoken, { "A", "about A" })
+    delay = nil
+    nav:closed("s")
+    nav:attach({ key = "t", build = function(_, b)
+        b:add("a", controls.item({ label = "A", tooltips = "about A" }))
+    end })
+    nav:tick(4)
+    now = 100
+    nav:tick(5)
+    eq(spoken, { "A", "about A", "A" })
 end)

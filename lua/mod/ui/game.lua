@@ -126,6 +126,60 @@ function game.press(screen, button)
     return true
 end
 
+-- A component of an open screen, found afresh: `find` is its key in the
+-- screen's Components, or a function(screen) returning it (which may turn
+-- a paged screen to it). Returns the component and its screen, or nil.
+function game.component(name, find)
+    local screen = game.screen(name)
+    if not screen then
+        return nil
+    end
+    local component
+    if type(find) == "function" then
+        component = find(screen)
+    else
+        component = (screen.Components or {})[find]
+    end
+    if type(component) ~= "table" then
+        return nil
+    end
+    return component, screen
+end
+
+-- Control fields that tie a control to a screen component, found afresh
+-- each time (game.component): landing on the control hovers the component
+-- and activating presses it, the game's way. fields: further control
+-- fields (ref, land_group, ...), plus hover = false to leave the game's
+-- cursor where it is on landing (a button acting on the item the cursor is
+-- on) and press = false for a component that is not pressed. With `find`
+-- a key, ref defaults to the component's id.
+function game.bind(name, find, fields)
+    local control = {}
+    for field, value in pairs(fields or {}) do
+        control[field] = value
+    end
+    local hover, press = control.hover ~= false, control.press ~= false
+    control.hover, control.press = nil, nil
+    if control.ref == nil and type(find) ~= "function" then
+        local component = game.component(name, find)
+        control.ref = component and component.Id
+    end
+    if hover then
+        control.land = function()
+            game.hover(name, (game.component(name, find)))
+        end
+    end
+    if press then
+        control.activate = function()
+            local component, screen = game.component(name, find)
+            if component then
+                game.press(screen, component)
+            end
+        end
+    end
+    return control
+end
+
 -- Turns a paged screen to `page`: current() gives the page shown, turn(1)
 -- and turn(-1) call the screen's own next and previous functions (which
 -- must not wait). Stops if a turn does not change the page.

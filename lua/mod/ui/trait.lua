@@ -5,11 +5,11 @@
 -- screen's text formats, in different orders. The boxes are sorted by what
 -- they are, not where they come:
 -- - a silent tooltip (transparent) is a note;
--- - after the description, two boxes with the same text id, the second
---   with UseDescription, are a stat line ("Damage:" "+30%");
+-- - after the description, a stat line (textboxes.stat_pair: "Damage:"
+--   "+30%"); before it, the same pair is the boon's title and description;
 -- - a box with UseDescription is the description (a Chaos boon has two);
 -- - a rarity text ("Boon_Rare", a talent rank, the trait's custom rarity
---   name) is the kind;
+--   name) is the rarity;
 -- - the trait's flavor or signoff text is the flavor;
 -- - the first other text is the name, unless the screen gives one; any
 --   later one is taken as flavor, then as a further line.
@@ -83,9 +83,8 @@ function trait.item(boxes, options)
         elseif box.hidden then
             item.notes[#item.notes + 1] = textboxes.message(box)
             i = i + 1
-        elseif #descriptions > 0 and next_box and next_box.text == text and not box.description
-            and next_box.description and not next_box.hidden then
-            item.lines[#item.lines + 1] = message.join(" ", textboxes.message(box), textboxes.message(next_box))
+        elseif #descriptions > 0 and textboxes.stat_pair(box, next_box) then
+            item.lines[#item.lines + 1] = textboxes.stat_line(box, next_box)
             i = i + 2
         else
             local msg = textboxes.message(box)
@@ -93,7 +92,7 @@ function trait.item(boxes, options)
                 descriptions[#descriptions + 1] = msg
                 item.data = item.data or namespaces(box)
             elseif is_rarity(text, data) then
-                item.kind = msg
+                item.rarity = msg
             elseif flavor_ids[text] then
                 item.flavor = msg
             elseif not item.name then
@@ -112,7 +111,7 @@ function trait.item(boxes, options)
     if type(base) == "table" and base.IsDuoBoon then
         local partners = trait.partners(data.Name, options.source)
         if partners then
-            item.kind = message.join(" ", item.kind, message.t("item.with", { names = partners }))
+            item.rarity = message.join(" ", item.rarity, message.t("item.with", { names = partners }))
         end
     end
     return item

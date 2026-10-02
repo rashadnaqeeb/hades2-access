@@ -252,10 +252,23 @@ function textboxes.message(box)
     return message.game(box.text or "", { description = box.description, data = data, literal = true })
 end
 
+-- Whether two boxes in a row are one stat line: the same text id drawn as
+-- its name and then its description ("Damage:" "+30%"), both shown or
+-- both silent. A boon's title and description look the same, so a reader
+-- of boons (mod.ui.trait) pairs only after the description.
+function textboxes.stat_pair(box, next_box)
+    return next_box ~= nil and next_box.text == box.text and not box.description and next_box.description
+        and next_box.hidden == box.hidden and not next_box.faded
+end
+
+-- A stat line's text: the two boxes joined.
+function textboxes.stat_line(box, next_box)
+    return message.join(" ", textboxes.message(box), textboxes.message(next_box))
+end
+
 -- A component's text as lines: { visible = { Message... }, hidden = {
--- Message... } }. A stat line drawn as two boxes with the same text id, the
--- name and then the description ("Damage:" "+30%"), becomes one line.
--- Faded boxes are left out.
+-- Message... } }, a stat line (textboxes.stat_pair) as one line. Faded
+-- boxes are left out.
 function textboxes.lines(id)
     local visible, hidden = {}, {}
     local boxes = textboxes.boxes(id)
@@ -265,9 +278,8 @@ function textboxes.lines(id)
         local next_box = boxes[i + 1]
         if not box.faded and box.text ~= nil then
             local target = box.hidden and hidden or visible
-            if next_box and next_box.text == box.text and not box.description and next_box.description
-                and next_box.hidden == box.hidden then
-                target[#target + 1] = message.join(" ", textboxes.message(box), textboxes.message(next_box))
+            if textboxes.stat_pair(box, next_box) then
+                target[#target + 1] = textboxes.stat_line(box, next_box)
                 i = i + 1
             else
                 target[#target + 1] = textboxes.message(box)

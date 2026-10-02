@@ -50,4 +50,17 @@ function log.warn_once(key, message, ...)
     write("warn", message, ...)
 end
 
+-- Logs an error caught at an entry point, with its traceback, the first
+-- time it is seen: a broken screen fails the same way every frame. Repeats
+-- (the same context and first line) are dropped.
+function log.report(context, err)
+    local text = tostring(err)
+    local key = "error:" .. context .. ": " .. text:match("^[^\n]*")
+    if said[key] then
+        return
+    end
+    said[key] = true
+    write("error", "%s: %s", context, text)
+end
+
 return log

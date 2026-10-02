@@ -1,12 +1,15 @@
 -- Reading any Lua screen that has no adapter of its own.
 --
 -- Its usable buttons, in reading order, each labelled with the text the
--- game put on it (or the name of the thing it stands for). Landing on one
--- moves the game's cursor there, so the screen's hover handler fills its
--- info panel as it would for a sighted player; the text that changed since
--- the landing (that panel) is spoken after the button, with the button's
--- silent tooltips. It is a live part: a panel the game fills a frame later
+-- game put on it (or the name of the thing it stands for), with its silent
+-- tooltips as details. Landing on one moves the game's cursor there, so the
+-- screen's hover handler fills its info panel as it would for a sighted
+-- player; the text that changed since the landing (that panel) is the
+-- button's panel part, which is live: a panel the game fills a frame later
 -- is spoken when it arrives.
+--
+-- Adapters use fallback.buttons for the plain buttons beside what they
+-- read themselves.
 
 local controls = require("core.graph.controls")
 local game = require("mod.ui.game")
@@ -18,14 +21,10 @@ local fallback = {}
 -- The component focus last landed on, and the text change count then.
 local landed = { id = nil, mark = 0 }
 
-local function is_button(_, component)
-    return game.pressable(component)
-end
-
 -- Whether the fallback can read a screen: it has a button to press.
 function fallback.owns(screen)
-    for key, component in pairs(screen.Components or {}) do
-        if type(component) == "table" and component.Id and is_button(key, component) then
+    for _, component in pairs(screen.Components or {}) do
+        if type(component) == "table" and component.Id and game.pressable(component) then
             return true
         end
     end
@@ -59,64 +58,55 @@ local function panel_since(screen, mark)
             lines[#lines + 1] = line
         end
     end
-    return lines
-end
-
--- What follows a button's label: its silent tooltips, then the panel its
--- hover filled in.
-local function details(name, id)
-    local lines = {}
-    for _, line in ipairs(textboxes.lines(id).hidden) do
-        lines[#lines + 1] = line
-    end
-    local screen = game.screen(name)
-    if screen and landed.id == id then
-        for _, line in ipairs(panel_since(screen, landed.mark)) do
-            lines[#lines + 1] = line
-        end
-    end
     return message.join(", ", table.unpack(lines, 1, #lines))
 end
 
--- A control for one of the screen's buttons. Exposed for adapters that
--- read most of a screen themselves and leave plain buttons to this.
--- options.hover = false keeps the game's cursor where it is on landing (a
--- button that acts on the item the cursor is on).
+-- A control for one of the screen's buttons. options.hover = false keeps
+-- the game's cursor where it is on landing (a button that acts on the item
+-- the cursor is on).
 function fallback.button(name, key, component, options)
-    local hover = not (options and options.hover == false)
     local id = component.Id
-    return controls.button({
-        label = game.label(component) or message.raw(tostring(key)),
-        ref = id,
-        parts = {
-            {
-                kind = "details",
-                live = true,
-                text = function()
-                    return details(name, id)
-                end,
-            },
-        },
-        land = function()
-            landed.id, landed.mark = id, textboxes.serial()
-            if hover then
-                local screen = game.screen(name)
-                game.hover(name, screen and screen.Components[key])
-            end
-        end,
-        activate = function()
-            local screen = game.screen(name)
-            local current = screen and screen.Components[key]
-            if current then
-                game.press(screen, current)
-            end
-        end,
-    })
+    local fields = game.bind(name, key, { hover = not (options and options.hover == false) })
+    local hover = fields.land
+    fields.label = game.label(component) or message.raw(tostring(key))
+    fields.details = function()
+        return message.join(", ", table.unpack(textboxes.lines(id).hidden))
+    end
+    fields.panel = function()
+        local screen = game.screen(name)
+        if screen and landed.id == id then
+            return panel_since(screen, landed.mark)
+        end
+    end
+    fields.land = function()
+        landed.id, landed.mark = id, textboxes.serial()
+        if hover then
+            hover()
+        end
+    end
+    return controls.button(fields)
+end
+
+-- The screen's pressable buttons in reading order, as { key, control }
+-- entries for a list or a column. options: skip(key, component) to leave
+-- some out (those an adapter reads itself), hover (as for button).
+function fallback.buttons(screen, name, options)
+    options = options or {}
+    local entries = {}
+    for _, entry in ipairs(game.reading_order(screen, function(key, component)
+        return game.pressable(component) and not (options.skip and options.skip(key, component))
+    end)) do
+        entries[#entries + 1] = {
+            key = tostring(entry.key),
+            control = fallback.button(name, entry.key, entry.component, options),
+        }
+    end
+    return entries
 end
 
 function fallback.build(screen, b, name)
-    for _, entry in ipairs(game.reading_order(screen, is_button)) do
-        b:add(tostring(entry.key), fallback.button(name, entry.key, entry.component))
+    for _, entry in ipairs(fallback.buttons(screen, name)) do
+        b:add(entry.key, entry.control)
     end
 end
 

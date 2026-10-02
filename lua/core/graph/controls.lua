@@ -8,21 +8,27 @@
 -- core.graph.builder). Spec fields that become parts, each a Message, a
 -- string, or a function returning one or nil (functions are read when
 -- spoken, so they follow the game):
---   label        the name (first part; typeahead and dedupe use it)
+--   label        the name (the first part)
 --   value        a level, count, amount or setting value (live)
---   state        equipped, locked, purchased and the like (live)
 --   selected     non-empty when this is the chosen option (live); also
 --                where a fresh screen lands
+--   state        equipped, locked, purchased and the like (live)
 --   disabled     non-empty when it cannot be used now (live)
 --   description  what it does
---   details      everything further (stat lines, flavor), spoken last
+--   details      everything further (stat lines, flavor)
+--   panel        what the screen shows beside the control once the cursor
+--                is on it, often a frame later (an info panel) (live)
 --   tooltips     explanations of terms in the text (keyword definitions),
 --                spoken after a pause (core.graph.announcer.deferred)
 --   parts        extra parts, appended as given
--- Every other field (activate, details, adjust, land, ref, land_group,
--- column, search, ...) is copied onto the control as is. feedback, a
--- function returning what to say after activate or adjust, defaults to
--- the value for toggles, sliders and choices.
+--   source       a function returning a snapshot of the game thing the
+--                control reads, taken once per readout and passed to every
+--                part function, so a control built from one game table
+--                reads it once rather than once per part
+-- Every other field (activate, adjust, feedback, land, ref, land_group)
+-- is copied onto the control as is. feedback, a function returning what to
+-- say after activate or adjust, defaults to the value for toggles, sliders
+-- and choices.
 
 local message = require("core.message")
 
@@ -32,7 +38,7 @@ local controls = {}
 -- "position" (the automatic "n of m") comes before the longer text, so it
 -- is heard without waiting through a description.
 local ORDER = { "label", "role", "value", "selected", "state", "disabled", "position", "description", "details",
-    "tooltips" }
+    "panel", "tooltips" }
 
 local function role(key)
     return { kind = "role", text = message.t("role." .. key) }
@@ -66,6 +72,7 @@ local PART_FIELDS = {
     { field = "disabled", kind = "disabled", live = true },
     { field = "description", kind = "description" },
     { field = "details", kind = "details" },
+    { field = "panel", kind = "panel", live = true },
     { field = "tooltips", kind = "tooltips" },
 }
 

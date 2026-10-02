@@ -57,3 +57,14 @@ test("a missing key speaks the key", function()
     setup()
     eq(message.t("no.such.key"):resolve(), "no.such.key")
 end)
+
+test("leaves reach into nested joins and template variables", function()
+    setup()
+    local boon = message.game("Boon")
+    local nested = message.join(", ", message.raw("a"), message.join(" ", boon, message.t("item", { name = boon })))
+    local kinds = {}
+    for _, leaf in ipairs(message.leaves(nested)) do
+        kinds[#kinds + 1] = leaf.kind .. (leaf.key and (":" .. leaf.key) or "")
+    end
+    eq(kinds, { "raw", "game:Boon", "localized:item", "game:Boon" })
+end)

@@ -6,6 +6,10 @@
 -- pause menu (a C++ menu, read by mod.ui.menus) is up, no Lua screen has
 -- the cursor.
 --
+-- An adapter that fails while building is reported once and the screen is
+-- read by the fallback until it closes, so one broken adapter costs only
+-- its own screen's detail.
+--
 -- The cursor itself is core.graph.navigator, one per mod load, which keeps
 -- each open screen's place. A screen's title is spoken when it first gets
 -- the cursor; the navigator then announces where focus landed.
@@ -20,15 +24,15 @@
 --   build    function(screen, builder, name) declaring its controls
 -- `screen` is the game's live screen table, looked up afresh each time.
 
-local announcer = require("core.graph.announcer")
 local fallback = require("mod.ui.screens.fallback")
 local game = require("mod.ui.game")
 local log = require("core.log")
-local message = require("core.message")
-local menus = require("mod.ui.menus")
-local native = require("mod.native")
 local navigator = require("core.graph.navigator")
+local presentation = require("mod.ui.presentation")
 local speech = require("mod.speech")
+
+-- The adapters, by file in mod/ui/screens.
+local ADAPTERS = { "upgrade_choice", "boon_info" }
 
 local screens = {}
 
@@ -38,6 +42,7 @@ local frame = 0
 local focused_key = nil
 local open = {} -- instance key -> true for game screens seen open
 local introduced = {} -- instance key -> true once its title was spoken
+local broken = {} -- instance key -> true once its adapter failed
 
 function screens.register(adapter)
     adapters[adapter.name] = adapter
@@ -45,16 +50,10 @@ end
 
 local function adapter_for(name, screen)
     local adapter = adapters[name]
-    if adapter then
-        if adapter.owns == nil or adapter.owns(screen) then
-            return adapter
-        end
-        return nil
+    if adapter and not broken[game.instance_key(name, screen)] then
+        return (adapter.owns == nil or adapter.owns(screen)) and adapter or nil
     end
-    if fallback.owns(screen) then
-        return fallback
-    end
-    return nil
+    return fallback.owns(screen) and fallback or nil
 end
 
 -- A navigator screen for an open game screen. It keeps the screen's name
@@ -76,8 +75,13 @@ local function game_screen(name, screen, adapter)
         end,
         build = function(_, b)
             local current = live()
-            if current then
-                adapter.build(current, b, name)
+            if not current then
+                return
+            end
+            local ok, err = xpcall(adapter.build, debug.traceback, current, b, name)
+            if not ok then
+                broken[key] = true
+                log.report("screen " .. name .. " (" .. (adapter.name or "fallback") .. ")", err)
             end
         end,
     }
@@ -127,15 +131,16 @@ local function forget_closed()
         if not alive[key] then
             open[key] = nil
             introduced[key] = nil
+            broken[key] = nil
             nav:closed(key)
         end
     end
 end
 
 local function speak_title(screen)
-    local ok, title = pcall(screen.title)
+    local ok, title = xpcall(screen.title, debug.traceback)
     if not ok then
-        log.warn("screen title failed: %s", tostring(title))
+        log.report("screen title " .. screen.key, title)
     elseif title then
         speech.say(title, { interrupt = true })
     end
@@ -143,7 +148,6 @@ end
 
 function screens.tick()
     frame = frame + 1
-    menus.tick(frame)
     forget_closed()
     local focused = find_top()
     if focused then
@@ -183,27 +187,10 @@ function screens.load(input)
     adapters = {}
     open = {}
     introduced = {}
+    broken = {}
     focused_key = nil
-    nav = navigator.new({
-        say = function(msg, options)
-            speech.say(msg, options)
-        end,
-        clock = function()
-            return native.clock()
-        end,
-        report = function(context, err)
-            log.error("ui %s: %s", context, tostring(err))
-        end,
-    })
-    announcer.configure({
-        position = function(index, count)
-            return message.t("ui.position", { index = index, count = count })
-        end,
-        expansion = function(expanded)
-            return message.t(expanded and "ui.expanded" or "ui.collapsed")
-        end,
-    })
-    menus.load()
+    presentation.load()
+    nav = navigator.new(presentation.navigator_hooks())
     -- The arrows, the game's own W, A, S and D, the d-pad and the left
     -- stick; Enter, Space and the controller's bottom face button.
     local direction_keys = { up = "W", down = "S", left = "A", right = "D" }
@@ -217,8 +204,8 @@ function screens.load(input)
         nav:invoke("activate")
     end)
     input.set_categories(screens.categories)
-    for _, name in ipairs({ "upgrade_choice", "boon_info" }) do
-        screens.register(require("mod.ui.screens." .. name))
+    for _, file in ipairs(ADAPTERS) do
+        screens.register(require("mod.ui.screens." .. file))
     end
 end
 

@@ -65,38 +65,22 @@ local function boon_buttons(screen)
 end
 
 function adapter.build(screen, b, name)
-    local boons, buttons = {}, {}
-    local is_boon = {}
+    local boons, is_boon = {}, {}
     for _, entry in ipairs(boon_buttons(screen)) do
         is_boon[entry.key] = true
-        local id = entry.button.Id
-        local key = entry.key
-        boons[#boons + 1] = { key = key, control = info.control(boon_item(screen, entry.button), {
-            ref = id,
-            land_group = "boons",
-            land = function()
-                local live = game.screen(name)
-                game.hover(name, live and live.Components[key])
-            end,
-            activate = function()
-                local live = game.screen(name)
-                local button = live and live.Components[key]
-                if button then
-                    game.press(live, button)
-                end
-            end,
-        }) }
+        boons[#boons + 1] = {
+            key = entry.key,
+            control = info.control(boon_item(screen, entry.button), game.bind(name, entry.key, { land_group = "boons" })),
+        }
     end
     -- Rarify acts on the boon the game's cursor is on, so landing on these
     -- leaves the cursor on the boon the player came from.
-    for _, entry in ipairs(game.reading_order(screen, function(key, component)
-        return not is_boon[key] and game.pressable(component)
-    end)) do
-        buttons[#buttons + 1] = {
-            key = tostring(entry.key),
-            control = fallback.button(name, entry.key, entry.component, { hover = false }),
-        }
-    end
+    local buttons = fallback.buttons(screen, name, {
+        hover = false,
+        skip = function(key)
+            return is_boon[key]
+        end,
+    })
     b:columns("choice", { boons, buttons })
 end
 

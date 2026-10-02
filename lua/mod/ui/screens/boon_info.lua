@@ -113,32 +113,19 @@ function adapter.build(screen, b, name)
             key = "boon:" .. trait_name,
             control = info.control(function()
                 return boon_item(trait_name)
-            end, {
-                ref = trait_name,
-                land_group = "boons",
-                land = function()
-                    local live = game.screen(name)
-                    if not live then
-                        return
-                    end
-                    bring(live, index)
-                    local container = container_for(live, trait_name)
-                    if container then
-                        game.hover(name, container.PurchaseButton)
-                    end
-                end,
-            }),
+            end, game.bind(name, function(live)
+                bring(live, index)
+                local container = container_for(live, trait_name)
+                return container and container.PurchaseButton
+            end, { ref = trait_name, land_group = "boons", press = false })),
         }
     end
-    local buttons = {}
-    for _, entry in ipairs(game.reading_order(screen, function(key, component)
-        return not PAGE_BUTTONS[key] and game.pressable(component)
-    end)) do
-        buttons[#buttons + 1] = {
-            key = tostring(entry.key),
-            control = fallback.button(name, entry.key, entry.component, { hover = false }),
-        }
-    end
+    local buttons = fallback.buttons(screen, name, {
+        hover = false,
+        skip = function(key)
+            return PAGE_BUTTONS[key]
+        end,
+    })
     b:columns("boon_info", { boons, buttons })
 end
 

@@ -15,12 +15,13 @@
 -- A screen given to attach() is a table with:
 --   key      a string naming this screen instance, stable while it is open
 --   build    function(screen, builder) declaring the controls
--- The navigator speaks through say(msg, { interrupt = bool }); edge() is
--- called when a move goes nowhere.
 --
 -- A control's tooltips (announcer.deferred) are spoken a moment after its
 -- readout, so they are heard apart from it; moving on before then cancels
 -- them.
+--
+-- Between frames it keeps only keys (the focused control's and the path of
+-- levels it was announced under), never a node: nodes belong to one render.
 
 local announcer = require("core.graph.announcer")
 local builder = require("core.graph.builder")
@@ -30,15 +31,17 @@ local message = require("core.message")
 local navigator = {}
 
 local IDLE_RENDER_FRAMES = 6
--- Seconds between a readout and its tooltips. To become a setting.
-local TOOLTIP_DELAY = 3
 
 local Nav = {}
 Nav.__index = Nav
 
--- hooks: say(msg, options), clock() (seconds, for tooltips), edge()
--- (optional), report(context, err) (optional, for errors inside control
--- callbacks).
+-- hooks:
+--   say(msg, { interrupt = bool })
+--   clock() -> seconds, for tooltips
+--   tooltip_delay() -> seconds between a readout and its tooltips, or nil
+--     to leave tooltips unspoken (optional: none without it)
+--   edge() when a move goes nowhere (optional)
+--   report(context, err) for errors inside control callbacks (optional)
 function navigator.new(hooks)
     return setmetatable({
         hooks = hooks,
@@ -48,11 +51,10 @@ function navigator.new(hooks)
         frame = 0,
         last_render = nil,
         spoken = nil, -- key of the control last announced
-        spoken_node = nil,
+        spoken_path = nil, -- announcer.path of it
         live_key = nil,
         live_values = {},
-        pending_focus = nil,
-        pending_announce = true,
+        tooltip = nil, -- { key, at } of tooltips waiting to be spoken
     }, Nav)
 end
 
@@ -63,19 +65,18 @@ local function say(self, msg, interrupt)
 end
 
 local function call(self, context, fn, ...)
-    local ok, err = xpcall(fn, debug.traceback, ...)
-    if not ok and self.hooks.report then
-        self.hooks.report(context, err)
+    local results = table.pack(xpcall(fn, debug.traceback, ...))
+    if not results[1] and self.hooks.report then
+        self.hooks.report(context, results[2])
     end
-    return ok
+    return table.unpack(results, 1, results.n)
 end
 
 local function forget_spoken(self)
     self.tooltip = nil
     self.spoken = nil
-    self.spoken_node = nil
+    self.spoken_path = nil
     self.live_key = nil
-    self.pending_focus = nil
 end
 
 -- Makes `screen` the focused screen. Attaching the same key again only
@@ -113,13 +114,6 @@ function Nav:closed(key)
     end
 end
 
--- Focuses a control by key at the next tick; announce = false lands
--- silently.
-function Nav:focus(key, announce)
-    self.pending_focus = key and tostring(key)
-    self.pending_announce = announce ~= false
-end
-
 -- The focused control's node, from the last render.
 function Nav:node()
     return self.graph and self.graph:node()
@@ -136,11 +130,12 @@ local function watch_live(self, node)
         self.live_key = node.key
         self.live_values = {}
     end
+    local snapshot = announcer.snapshot(node)
     for i, part in ipairs(parts) do
         local value = false
         if part.live then
-            local ok, text = pcall(announcer.part_text, part)
-            value = ok and text and text:resolve() or ""
+            local text = announcer.part_text(part, snapshot)
+            value = text and text:resolve() or ""
         end
         if fresh then
             self.live_values[i] = value
@@ -153,24 +148,28 @@ local function watch_live(self, node)
     end
 end
 
--- Focus landed on `node`, coming from `from` across an edge labelled
--- `label`: move the game's cursor, then speak. Landing comes first because
--- it can change what the control says (a hover fills an info panel).
-local function landed(self, node, from, label, interrupt)
+-- Focus landed on `node`, coming from the levels in `from_path` across an
+-- edge labelled `label`: move the game's cursor, then speak. Landing comes
+-- first because it can change what the control says (a hover fills an
+-- info panel).
+local function landed(self, node, from_path, label, interrupt)
     self.tooltip = nil
     if node.control.land then
         call(self, "land " .. node.key, node.control.land)
     end
-    say(self, announcer.compose(from, node, label), interrupt)
+    local ok, readout = call(self, "readout " .. node.key, announcer.compose, from_path, node, label)
+    if ok then
+        say(self, readout, interrupt)
+    end
     self.spoken = node.key
-    self.spoken_node = node
+    self.spoken_path = announcer.path(node)
     baseline_live(self)
-    if self.hooks.clock then
-        self.tooltip = { key = node.key, at = self.hooks.clock() + TOOLTIP_DELAY }
+    local delay = self.hooks.tooltip_delay and self.hooks.tooltip_delay()
+    if delay and self.hooks.clock then
+        self.tooltip = { key = node.key, at = self.hooks.clock() + delay }
     end
 end
 
--- The per-frame pull. frame: a frame counter.
 local function speak_tooltip(self)
     local pending = self.tooltip
     if not pending or self.hooks.clock() < pending.at then
@@ -179,13 +178,14 @@ local function speak_tooltip(self)
     self.tooltip = nil
     local node = self.graph and self.graph:node()
     if node and node.key == pending.key then
-        local ok, msg = pcall(announcer.deferred, node)
-        if ok and msg then
+        local ok, msg = call(self, "tooltips " .. node.key, announcer.deferred, node)
+        if ok then
             say(self, msg, false)
         end
     end
 end
 
+-- The per-frame pull. frame: a frame counter.
 function Nav:tick(frame)
     self.frame = frame
     local graph = self.graph
@@ -193,9 +193,7 @@ function Nav:tick(frame)
         return
     end
     speak_tooltip(self)
-    local state = graph.state
-    local must = state.cur == nil or self.pending_focus ~= nil
-    if not must and self.last_render and frame - self.last_render < IDLE_RENDER_FRAMES then
+    if graph.state.cur ~= nil and self.last_render and frame - self.last_render < IDLE_RENDER_FRAMES then
         local cached = graph:node()
         if cached then
             watch_live(self, cached)
@@ -206,32 +204,19 @@ function Nav:tick(frame)
     if not graph:rerender() then
         return
     end
-    if self.pending_focus then
-        local node = graph.current.nodes[self.pending_focus]
-        if node then
-            graph:set(node)
-            if not self.pending_announce then
-                self.spoken, self.spoken_node = node.key, node
-                if node.control.land then
-                    call(self, "land " .. node.key, node.control.land)
-                end
-            end
-        end
-        self.pending_focus = nil
-    end
     local node = graph:node()
     if not node then
         return
     end
     if self.spoken ~= node.key then
-        landed(self, node, self.spoken_node, nil, false)
+        landed(self, node, self.spoken_path, nil, false)
     end
     watch_live(self, node)
 end
 
 local function after_move(self, res)
     if res.moved then
-        landed(self, res.to, res.from, res.label, true)
+        landed(self, res.to, announcer.path(res.from), res.label, true)
         return true
     end
     if res.from and self.hooks.edge then
@@ -244,7 +229,7 @@ end
 local function speak_state(self, node)
     local fn = node.control.feedback
     if type(fn) == "function" then
-        local ok, text = pcall(fn)
+        local ok, text = call(self, "feedback " .. node.key, fn, announcer.snapshot(node))
         if ok and text then
             say(self, message.is(text) and text or message.raw(text), true)
         end

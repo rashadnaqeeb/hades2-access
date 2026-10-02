@@ -8,14 +8,12 @@
 -- (core.graph.navigator) decides what to say.
 --
 -- Reconcile finds the focused control again, in order:
--- 1. a suggested move, if its control exists (consumed either way);
--- 2. the same game table (the control's ref), even if its key changed;
--- 3. the same key, even if the game table behind it was rebuilt;
--- 4. the nearest survivor of the vanished control's land group, next row
---    first, then the previous, keeping the column;
--- 5. the nearest survivor walking the previous order backwards, keeping
---    the column;
--- 6. the selected control (the equipped one, the current option), else the
+-- 1. the same game thing (the control's ref), even if its key changed;
+-- 2. the same key, even if the game table behind it was rebuilt;
+-- 3. the nearest survivor of the vanished control's land group, next row
+--    first, then the previous;
+-- 4. the nearest survivor walking the previous order backwards;
+-- 5. the selected control (the equipped one, the current option), else the
 --    start control.
 --
 -- The order is "down-right": from the start, go right until stuck, queueing
@@ -28,8 +26,6 @@ function keygraph.state()
     return {
         cur = nil, -- { key, ref } of the focused control
         order = nil, -- keys in the previous render's order
-        suggested = nil, -- a key to land on at the next render
-        column = nil, -- the table column focus last sat in
         land_group = nil, -- the focused control's land group
         lanes = {}, -- column (builder columns) -> the control last focused in it
         expanded = {}, -- group key -> true while expanded
@@ -52,15 +48,15 @@ local function index_of(order, key)
     return nil
 end
 
-local function safe_call(fn)
-    local ok, value = pcall(fn)
+local function safe_call(fn, ...)
+    local ok, value = pcall(fn, ...)
     return ok and value or nil
 end
 
-local function part_text(part)
+local function part_text(part, snapshot)
     local text = part.text
     if type(text) == "function" then
-        text = safe_call(text)
+        text = safe_call(text, snapshot)
     end
     if text == nil then
         return nil
@@ -69,50 +65,20 @@ local function part_text(part)
     return text ~= "" and text or nil
 end
 
--- The control a fresh screen lands on: one whose land_here says so, else
--- one with a non-empty "selected" part (the equipped item, the current
--- option), else nil.
+-- The control a fresh screen lands on: one with a non-empty "selected"
+-- part (the equipped item, the current option), else nil.
 function keygraph.selected(render)
     for _, node in ipairs(render.order) do
-        if node.control.land_here and safe_call(node.control.land_here) then
-            return node
-        end
-    end
-    for _, node in ipairs(render.order) do
         for _, part in ipairs(node.control.parts) do
-            if part.kind == "selected" and part_text(part) then
-                return node
+            if part.kind == "selected" then
+                local source = node.control.source
+                if part_text(part, source and safe_call(source)) then
+                    return node
+                end
             end
         end
     end
     return nil
-end
-
--- Walks a table row left or right to the cell in `column`, or the nearest
--- cell before it in a sparse row.
-function keygraph.slide_to_column(render, key, column)
-    local node = render.nodes[key]
-    if not node or column == nil or node.control.column == nil or node.control.column == column then
-        return key
-    end
-    local dir = node.control.column < column and "right" or "left"
-    local cur = node
-    while cur.control.column ~= column do
-        local edge = cur.edges[dir]
-        local next_node = edge and render.nodes[edge.to]
-        if not next_node or next_node.control.column == nil then
-            break
-        end
-        if dir == "right" and next_node.control.column > column then
-            break
-        end
-        if dir == "left" and next_node.control.column < column then
-            cur = next_node
-            break
-        end
-        cur = next_node
-    end
-    return cur.key
 end
 
 function keygraph.compute_order(render)
@@ -149,9 +115,6 @@ local function remember(state, node)
     if node.lane then
         state.lanes[node.lane] = node.key
     end
-    if node.control.column ~= nil then
-        state.column = node.control.column
-    end
     state.land_group = node.control.land_group
 end
 
@@ -165,13 +128,6 @@ local function group_survivor(render, state, index)
 end
 
 function keygraph.reconcile(render, state)
-    if state.suggested then
-        local node = render.nodes[state.suggested]
-        if node then
-            state.cur = { key = node.key, ref = node.ref }
-        end
-        state.suggested = nil
-    end
     local old = state.cur
     local resolved = nil
     if old then
@@ -192,7 +148,6 @@ function keygraph.reconcile(render, state)
                 resolved = group_survivor(render, state, old_index + offset)
                     or group_survivor(render, state, old_index - offset)
                 if resolved then
-                    resolved = keygraph.slide_to_column(render, resolved, state.column)
                     break
                 end
             end
@@ -200,7 +155,7 @@ function keygraph.reconcile(render, state)
         if not resolved and old_index then
             for i = old_index, 1, -1 do
                 if render.nodes[state.order[i]] then
-                    resolved = keygraph.slide_to_column(render, state.order[i], state.column)
+                    resolved = state.order[i]
                     break
                 end
             end
@@ -262,19 +217,6 @@ function Graph:move(dir)
     self:set(dest)
     res.to, res.moved, res.label = dest, true, edge.label
     return res
-end
-
--- Focuses a control by key. False if it is not in the render.
-function Graph:focus(key)
-    if key == nil or not self:rerender() then
-        return false
-    end
-    local node = self.current.nodes[tostring(key)]
-    if not node then
-        return false
-    end
-    self:set(node)
-    return true
 end
 
 -- Whether a node is a group or inside one.
