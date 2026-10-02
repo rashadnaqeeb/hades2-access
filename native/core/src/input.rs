@@ -1,27 +1,25 @@
 //! Keyboard and gamepad input, seen before the game sees it.
 //!
 //! Platform layers report every key event and every gamepad button or axis
-//! read here, and ask whether to hide it from the game. While the mod owns
-//! navigation, the keys and buttons it uses are swallowed so the game does
-//! not also act on them. Platform layers also take injected input from here,
-//! so the mod (or the dev server) can press game keys and buttons.
+//! read here, and ask whether to hide it from the game. The Lua mod drains
+//! the events each frame ([`take_events`]) and decides, every frame, which
+//! keys and buttons the game must not see ([`set_swallowed`]): those of its
+//! live actions, and while it owns navigation, the navigation keys. A key is
+//! swallowed by code alone or as a chord (code and exact modifiers), and a
+//! key whose press was swallowed has its release swallowed too. Platform
+//! layers also take injected input from here, so the mod (or the dev server)
+//! can press game keys and buttons; injected keys are never swallowed.
 //!
 //! Key codes are platform virtual key codes (macOS `kVK_*`, Windows `VK_*`);
-//! buttons and axes are SDL game controller enums.
+//! buttons and axes are SDL game controller enums. Modifiers are the bit
+//! mask in [`hades2access_common::abi::modifiers`].
 
 use std::collections::{HashSet, VecDeque};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
-use crate::log;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum KeyAction {
-    Down,
-    Up,
-    /// A modifier key changed (Shift, Control, Option, Command).
-    Modifiers,
-}
+use hades2access_common::abi::{InjectedKey, key_action};
+use hades2access_common::log;
 
 /// How long an injected key or button is held when no duration is given:
 /// long enough that the game sees it down for several frames.
@@ -31,16 +29,47 @@ const KEY_REPEAT_DELAY: Duration = Duration::from_millis(500);
 const KEY_REPEAT_INTERVAL: Duration = Duration::from_millis(60);
 /// Lines kept in the recent-input record.
 const RECENT_LINES: usize = 64;
+/// Events kept for Lua between drains; older ones are dropped.
+const MAX_EVENTS: usize = 256;
 const SDL_BUTTON_COUNT: usize = 21;
 
+/// What to hide from the game.
+#[derive(Default, PartialEq, Eq)]
+struct Swallow {
+    /// Keys hidden whatever the modifiers.
+    keys: HashSet<u16>,
+    /// Keys hidden only with exactly these modifiers.
+    chords: HashSet<(u16, u8)>,
+    buttons: HashSet<i32>,
+    axes: HashSet<i32>,
+}
+
+impl Swallow {
+    fn key(&self, code: u16, modifiers: u8) -> bool {
+        self.keys.contains(&code) || self.chords.contains(&(code, modifiers))
+    }
+}
+
+/// Which layer sets a swallow set: the Lua mod every frame, or the dev
+/// server for tests. The game sees neither layer's input.
+#[derive(Clone, Copy)]
+pub enum Layer {
+    Lua,
+    Dev,
+}
+
 struct State {
-    swallowed_keys: HashSet<u16>,
-    swallowed_buttons: HashSet<i32>,
-    swallowed_axes: HashSet<i32>,
+    lua: Swallow,
+    /// The spec the Lua set was last built from, to skip unchanged updates.
+    lua_spec: String,
+    dev: Swallow,
+    /// Keys whose press was swallowed, so their release is too.
+    swallowed_down: HashSet<u16>,
     held_keys: Vec<HeldKey>,
     pressed_buttons: Vec<(i32, Instant)>,
     button_down: [bool; SDL_BUTTON_COUNT],
     recent: VecDeque<String>,
+    events: VecDeque<String>,
 }
 
 /// An injected key being held down.
@@ -51,23 +80,17 @@ struct HeldKey {
     release_at: Instant,
 }
 
-/// An injected key event for the platform layer to deliver.
-#[derive(Debug, Clone, Copy)]
-pub struct InjectedKey {
-    pub code: u16,
-    pub action: KeyAction,
-    pub repeat: bool,
-}
-
 static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| {
     Mutex::new(State {
-        swallowed_keys: HashSet::new(),
-        swallowed_buttons: HashSet::new(),
-        swallowed_axes: HashSet::new(),
+        lua: Swallow::default(),
+        lua_spec: String::new(),
+        dev: Swallow::default(),
+        swallowed_down: HashSet::new(),
         held_keys: Vec::new(),
         pressed_buttons: Vec::new(),
         button_down: [false; SDL_BUTTON_COUNT],
         recent: VecDeque::new(),
+        events: VecDeque::new(),
     })
 });
 
@@ -78,17 +101,54 @@ fn record(state: &mut State, line: String) {
     state.recent.push_back(format!("frame {}: {line}", crate::tick::frames()));
 }
 
+fn push_event(state: &mut State, event: String) {
+    if state.events.len() == MAX_EVENTS {
+        state.events.pop_front();
+    }
+    state.events.push_back(event);
+}
+
+fn action_name(action: u8) -> &'static str {
+    match action {
+        key_action::DOWN => "down",
+        key_action::UP => "up",
+        _ => "modifiers",
+    }
+}
+
 /// Reports a key event. Returns true if the game must not see it.
-pub fn on_key(code: u16, action: KeyAction, repeat: bool, injected: bool) -> bool {
+pub fn on_key(code: u16, action: u8, modifiers: u8, repeat: bool, injected: bool) -> bool {
     let Ok(mut state) = STATE.lock() else { return false };
-    let swallow = !injected && action != KeyAction::Modifiers && state.swallowed_keys.contains(&code);
+    let swallow = match action {
+        _ if injected => false,
+        key_action::DOWN => {
+            let swallow = state.lua.key(code, modifiers) || state.dev.key(code, modifiers);
+            if swallow {
+                state.swallowed_down.insert(code);
+            }
+            swallow
+        }
+        key_action::UP => {
+            state.swallowed_down.remove(&code) || state.lua.keys.contains(&code) || state.dev.keys.contains(&code)
+        }
+        _ => false,
+    };
+    let name = action_name(action);
     let line = format!(
-        "key {code} {action:?}{}{}{}",
+        "key {code} {name} mods {modifiers}{}{}{}",
         if repeat { " repeat" } else { "" },
         if injected { " injected" } else { "" },
         if swallow { " swallowed" } else { "" }
     );
     record(&mut state, line);
+    if action != key_action::MODIFIERS {
+        let event = format!(
+            "key {code} {name} {modifiers} {}{}",
+            u8::from(repeat),
+            if injected { " injected" } else { "" }
+        );
+        push_event(&mut state, event);
+    }
     swallow
 }
 
@@ -102,15 +162,15 @@ pub fn next_injected_key() -> Option<InjectedKey> {
         let code = key.code;
         if !key.down_sent {
             key.down_sent = true;
-            return Some(InjectedKey { code, action: KeyAction::Down, repeat: false });
+            return Some(InjectedKey { code, action: key_action::DOWN, repeat: false });
         }
         if now >= key.release_at {
             state.held_keys.remove(i);
-            return Some(InjectedKey { code, action: KeyAction::Up, repeat: false });
+            return Some(InjectedKey { code, action: key_action::UP, repeat: false });
         }
         if now >= key.next_repeat {
             key.next_repeat = now + KEY_REPEAT_INTERVAL;
-            return Some(InjectedKey { code, action: KeyAction::Down, repeat: true });
+            return Some(InjectedKey { code, action: key_action::DOWN, repeat: true });
         }
     }
     None
@@ -124,7 +184,10 @@ pub fn key_held_override(code: u16) -> Option<bool> {
     if state.held_keys.iter().any(|key| key.code == code && key.down_sent) {
         return Some(true);
     }
-    state.swallowed_keys.contains(&code).then_some(false)
+    let swallowed = state.swallowed_down.contains(&code)
+        || state.lua.keys.contains(&code)
+        || state.dev.keys.contains(&code);
+    swallowed.then_some(false)
 }
 
 /// Filters a gamepad button read by the game.
@@ -133,54 +196,90 @@ pub fn filter_button(button: i32, pressed: bool) -> bool {
     let now = Instant::now();
     state.pressed_buttons.retain(|(_, until)| *until > now);
     let injected = state.pressed_buttons.iter().any(|(b, _)| *b == button);
+    let swallowed = state.lua.buttons.contains(&button) || state.dev.buttons.contains(&button);
     if let Some(slot) = usize::try_from(button).ok().filter(|&i| i < SDL_BUTTON_COUNT)
         && state.button_down[slot] != pressed
     {
         state.button_down[slot] = pressed;
-        let swallowed = state.swallowed_buttons.contains(&button);
-        let line = format!(
-            "button {button} {}{}",
-            if pressed { "down" } else { "up" },
-            if swallowed { " swallowed" } else { "" }
-        );
+        let name = if pressed { "down" } else { "up" };
+        let line = format!("button {button} {name}{}", if swallowed { " swallowed" } else { "" });
         record(&mut state, line);
+        push_event(&mut state, format!("button {button} {name}"));
     }
     if injected {
         return true;
     }
-    pressed && !state.swallowed_buttons.contains(&button)
+    pressed && !swallowed
 }
 
 /// Filters a gamepad axis read by the game: a swallowed axis reads as centered.
 pub fn filter_axis(axis: i32, value: i16) -> i16 {
     match STATE.lock() {
-        Ok(state) if state.swallowed_axes.contains(&axis) => 0,
+        Ok(state) if state.lua.axes.contains(&axis) || state.dev.axes.contains(&axis) => 0,
         _ => value,
     }
 }
 
-/// Sets the gamepad axes hidden from the game.
-pub fn set_swallowed_axes(axes: impl IntoIterator<Item = i32>) {
-    if let Ok(mut state) = STATE.lock() {
-        state.swallowed_axes = axes.into_iter().collect();
-        log::log(&format!("input: swallowing axes {:?}", state.swallowed_axes));
+/// Sets what one layer hides from the game, from a spec of space-separated
+/// items: `k<code>` for a key whatever the modifiers, `k<code>:<mods>` for a
+/// chord, `b<button>`, `a<axis>`. Unchanged specs cost one comparison.
+pub fn set_swallowed(layer: Layer, spec: &str) {
+    let Ok(mut state) = STATE.lock() else { return };
+    if matches!(layer, Layer::Lua) && state.lua_spec == spec {
+        return;
+    }
+    let mut swallow = Swallow::default();
+    for item in spec.split_whitespace() {
+        let (kind, rest) = item.split_at(1.min(item.len()));
+        match kind {
+            "k" => match rest.split_once(':') {
+                Some((code, mods)) => {
+                    if let (Ok(code), Ok(mods)) = (code.parse(), mods.parse()) {
+                        swallow.chords.insert((code, mods));
+                    }
+                }
+                None => {
+                    if let Ok(code) = rest.parse() {
+                        swallow.keys.insert(code);
+                    }
+                }
+            },
+            "b" => {
+                if let Ok(button) = rest.parse() {
+                    swallow.buttons.insert(button);
+                }
+            }
+            "a" => {
+                if let Ok(axis) = rest.parse() {
+                    swallow.axes.insert(axis);
+                }
+            }
+            _ => {}
+        }
+    }
+    match layer {
+        Layer::Lua => {
+            state.lua = swallow;
+            state.lua_spec = spec.to_owned();
+        }
+        Layer::Dev => {
+            log::log(&format!("input: dev swallow set to {spec:?}"));
+            state.dev = swallow;
+        }
     }
 }
 
-/// Sets the keys hidden from the game.
-pub fn set_swallowed_keys(keys: impl IntoIterator<Item = u16>) {
-    if let Ok(mut state) = STATE.lock() {
-        state.swallowed_keys = keys.into_iter().collect();
-        log::log(&format!("input: swallowing keys {:?}", state.swallowed_keys));
+/// Input events since the last call, oldest first, one per line:
+/// `key <code> <down|up> <modifiers> <repeat 0|1>[ injected]` or
+/// `button <button> <down|up>`.
+pub fn take_events() -> String {
+    let Ok(mut state) = STATE.lock() else { return String::new() };
+    let mut text = String::new();
+    for event in state.events.drain(..) {
+        text.push_str(&event);
+        text.push('\n');
     }
-}
-
-/// Sets the gamepad buttons hidden from the game.
-pub fn set_swallowed_buttons(buttons: impl IntoIterator<Item = i32>) {
-    if let Ok(mut state) = STATE.lock() {
-        state.swallowed_buttons = buttons.into_iter().collect();
-        log::log(&format!("input: swallowing buttons {:?}", state.swallowed_buttons));
-    }
+    text
 }
 
 /// Holds a key down for the game to see, with key repeats as a held key

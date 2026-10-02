@@ -13,8 +13,9 @@
 use std::ffi::{CStr, c_void};
 use std::sync::OnceLock;
 
-use hades2access_core::input::{self, KeyAction};
-use hades2access_core::log;
+use hades2access_common::abi::{key_action, modifiers};
+use hades2access_common::log;
+use hades2access_loader::host;
 
 use crate::objc::{self, Id, Imp, Sel};
 
@@ -25,6 +26,11 @@ const NS_EVENT_TYPE_FLAGS_CHANGED: u64 = 12;
 const KEY_EVENTS_MASK: u64 = (1 << NS_EVENT_TYPE_KEY_DOWN) | (1 << NS_EVENT_TYPE_KEY_UP);
 /// Most queued events dropped in one call before giving the game control back.
 const MAX_SWALLOWED_PER_CALL: usize = 32;
+/// `NSEventModifierFlags` bits.
+const NS_SHIFT: u64 = 1 << 17;
+const NS_CONTROL: u64 = 1 << 18;
+const NS_OPTION: u64 = 1 << 19;
+const NS_COMMAND: u64 = 1 << 20;
 
 type NextEventFn = extern "C" fn(Id, Sel, u64, Id, Id, bool) -> Id;
 
@@ -54,11 +60,11 @@ extern "C" fn next_event(this: Id, sel: Sel, mask: u64, until: Id, mode: Id, deq
     };
     if dequeue
         && mask & KEY_EVENTS_MASK == KEY_EVENTS_MASK
-        && let Some(key) = input::next_injected_key()
+        && let Some(key) = host::next_injected_key()
     {
         let event = make_key_event(this, key.code, key.action, key.repeat);
         if !event.is_null() {
-            input::on_key(key.code, key.action, key.repeat, true);
+            host::key_event(key.code, key.action, 0, key.repeat, true);
             return event;
         }
     }
@@ -80,15 +86,27 @@ fn report_key_event(event: Id) -> bool {
     unsafe {
         let event_type = objc::msg_send::<extern "C" fn(Id, Sel) -> u64>()(event, objc::sel(c"type"));
         let action = match event_type {
-            NS_EVENT_TYPE_KEY_DOWN => KeyAction::Down,
-            NS_EVENT_TYPE_KEY_UP => KeyAction::Up,
-            NS_EVENT_TYPE_FLAGS_CHANGED => KeyAction::Modifiers,
+            NS_EVENT_TYPE_KEY_DOWN => key_action::DOWN,
+            NS_EVENT_TYPE_KEY_UP => key_action::UP,
+            NS_EVENT_TYPE_FLAGS_CHANGED => key_action::MODIFIERS,
             _ => return false,
         };
         let code = objc::msg_send::<extern "C" fn(Id, Sel) -> u16>()(event, objc::sel(c"keyCode"));
-        let repeat = action == KeyAction::Down
+        let repeat = action == key_action::DOWN
             && objc::msg_send::<extern "C" fn(Id, Sel) -> bool>()(event, objc::sel(c"isARepeat"));
-        input::on_key(code, action, repeat, false)
+        let flags = objc::msg_send::<extern "C" fn(Id, Sel) -> u64>()(event, objc::sel(c"modifierFlags"));
+        let mut mods = 0;
+        for (bit, modifier) in [
+            (NS_SHIFT, modifiers::SHIFT),
+            (NS_CONTROL, modifiers::CONTROL),
+            (NS_OPTION, modifiers::ALT),
+            (NS_COMMAND, modifiers::COMMAND),
+        ] {
+            if flags & bit != 0 {
+                mods |= modifier;
+            }
+        }
+        host::key_event(code, action, mods, repeat, false)
     }
 }
 
@@ -103,11 +121,11 @@ type KeyEventFn =
     extern "C" fn(Id, Sel, u64, NsPoint, u64, f64, i64, Id, Id, Id, bool, u16) -> Id;
 
 /// Builds an NSEvent for an injected key, addressed to the key window.
-fn make_key_event(app: Id, code: u16, action: KeyAction, repeat: bool) -> Id {
+fn make_key_event(app: Id, code: u16, action: u8, repeat: bool) -> Id {
     let event_type = match action {
-        KeyAction::Down => NS_EVENT_TYPE_KEY_DOWN,
-        KeyAction::Up => NS_EVENT_TYPE_KEY_UP,
-        KeyAction::Modifiers => return std::ptr::null_mut(),
+        key_action::DOWN => NS_EVENT_TYPE_KEY_DOWN,
+        key_action::UP => NS_EVENT_TYPE_KEY_UP,
+        _ => return std::ptr::null_mut(),
     };
     let (Some(event_class), Some(string_class), Some(process_info_class)) =
         (objc::class(c"NSEvent"), objc::class(c"NSString"), objc::class(c"NSProcessInfo"))
@@ -204,11 +222,11 @@ extern "C" fn get_button(controller: *mut c_void, button: i32) -> u8 {
     // SAFETY: forwards the game's own arguments to the real function; calls
     // from this dylib are not interposed.
     let pressed = unsafe { SDL_GameControllerGetButton(controller, button) } != 0;
-    u8::from(input::filter_button(button, pressed))
+    u8::from(host::filter_button(button, pressed))
 }
 
 extern "C" fn get_axis(controller: *mut c_void, axis: i32) -> i16 {
     // SAFETY: as above.
     let value = unsafe { SDL_GameControllerGetAxis(controller, axis) };
-    input::filter_axis(axis, value)
+    host::filter_axis(axis, value)
 }

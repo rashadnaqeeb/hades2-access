@@ -45,21 +45,37 @@ dependencies = [
 ]
 
 [[package]]
+name = "hades2access-common"
+version = "0.0.1"
+
+[[package]]
 name = "hades2access-core"
 version = "0.0.1"
+dependencies = [
+ "hades2access-common",
+]
+
+[[package]]
+name = "hades2access-loader"
+version = "0.0.1"
+dependencies = [
+ "hades2access-common",
+]
 
 [[package]]
 name = "hades2access-macos"
 version = "0.0.1"
 dependencies = [
- "hades2access-core",
+ "hades2access-common",
+ "hades2access-loader",
 ]
 
 [[package]]
 name = "hades2access-windows"
 version = "0.0.1"
 dependencies = [
- "hades2access-core",
+ "hades2access-common",
+ "hades2access-loader",
  "pdb",
 ]
 

@@ -15,14 +15,20 @@
 //! speech thread, which also keeps a slow screen reader from stalling the
 //! game. Lines queued before Prism is ready are dropped except the latest,
 //! which is spoken once it is.
+//!
+//! On shutdown (before the loader replaces the core) the thread shuts Prism
+//! down and ends, so the next core's speech thread is the only one. Every
+//! line asked for is also kept in a short history for the `/speech` route.
 
+use std::collections::VecDeque;
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{LazyLock, Mutex};
+use std::time::Duration;
 
-use crate::dylib::{self, Library};
-use crate::log;
+use hades2access_common::dylib::{self, Library};
+use hades2access_common::{log, paths};
 
 #[repr(C)]
 struct PrismConfig {
@@ -48,21 +54,45 @@ type BackendName = unsafe extern "C" fn(*mut c_void) -> *const c_char;
 type BackendInitialize = unsafe extern "C" fn(*mut c_void) -> c_int;
 type BackendOutput = unsafe extern "C" fn(*mut c_void, *const c_char, bool) -> c_int;
 type BackendStop = unsafe extern "C" fn(*mut c_void) -> c_int;
+type Shutdown = unsafe extern "C" fn(*mut c_void);
 
 /// `PRISM_ERROR_ALREADY_INITIALIZED`: the backend was already up, which is fine.
 const PRISM_ERROR_ALREADY_INITIALIZED: c_int = 15;
 
+/// The Prism library file in the install directory.
+#[cfg(target_os = "macos")]
+const PRISM_FILE: &str = "libprism.dylib";
+#[cfg(not(target_os = "macos"))]
+const PRISM_FILE: &str = "prism.dll";
+const PLUGIN_DIR: &str = "prism-plugins";
+
+/// Lines kept for `/speech`.
+const HISTORY: usize = 500;
+/// How long shutdown waits for the speech thread to end.
+const SHUTDOWN_WAIT: Duration = Duration::from_secs(3);
+
 /// A Prism backend, used only on the speech thread.
 struct Backend {
+    context: *mut c_void,
     handle: *mut c_void,
     output: BackendOutput,
     stop: BackendStop,
+    shutdown: Shutdown,
 }
 
 enum Command {
     Speak { text: String, interrupt: bool },
     Stop,
+    Shutdown(Sender<()>),
 }
+
+/// Spoken lines, oldest first, and the index of the oldest.
+struct History {
+    first: u64,
+    lines: VecDeque<String>,
+}
+
+static HISTORY_LINES: Mutex<History> = Mutex::new(History { first: 0, lines: VecDeque::new() });
 
 /// The queue to the speech thread. The receiver waits here until [`start`]
 /// hands it to the thread, so lines spoken earlier are not lost.
@@ -76,9 +106,15 @@ static QUEUE: LazyLock<Mutex<Queue>> = LazyLock::new(|| {
     Mutex::new(Queue { sender, receiver: Some(receiver) })
 });
 
-/// Starts the speech thread, which loads Prism, registering every backend
-/// plugin in `plugin_dir`, then speaks queued lines.
-pub fn start(prism: PathBuf, plugin_dir: PathBuf) {
+/// Starts the speech thread, which loads Prism from the install directory,
+/// registering every backend plugin in its `prism-plugins` folder, then
+/// speaks queued lines.
+pub fn start() {
+    let Some(dir) = paths::mod_install_dir() else {
+        log::log("speech disabled: no install directory");
+        return;
+    };
+    let (prism, plugin_dir) = (dir.join(PRISM_FILE), dir.join(PLUGIN_DIR));
     let Some(receiver) = QUEUE.lock().ok().and_then(|mut queue| queue.receiver.take()) else {
         log::log("speech already started");
         return;
@@ -94,14 +130,33 @@ pub fn start(prism: PathBuf, plugin_dir: PathBuf) {
                 return;
             }
         };
-        let latest = receiver.try_iter().filter(|command| matches!(command, Command::Speak { .. })).last();
-        for command in latest.into_iter().chain(receiver) {
+        // Of what was queued while Prism loaded, keep the latest line, and a
+        // shutdown if one came.
+        let mut pending: Vec<Command> = Vec::new();
+        for command in receiver.try_iter() {
+            match command {
+                Command::Speak { .. } => {
+                    pending.retain(|c| !matches!(c, Command::Speak { .. }));
+                    pending.insert(0, command);
+                }
+                Command::Shutdown(_) => pending.push(command),
+                Command::Stop => {}
+            }
+        }
+        for command in pending.into_iter().chain(receiver) {
             match command {
                 Command::Speak { text, interrupt } => output(&backend, &text, interrupt),
                 // SAFETY: a live backend handle from Prism.
                 Command::Stop => unsafe {
                     (backend.stop)(backend.handle);
                 },
+                Command::Shutdown(done) => {
+                    // SAFETY: the context Prism made; its backend goes with it.
+                    unsafe { (backend.shutdown)(backend.context) };
+                    log::log("speech: Prism shut down");
+                    let _ = done.send(());
+                    return;
+                }
             }
         }
     });
@@ -113,7 +168,39 @@ pub fn start(prism: PathBuf, plugin_dir: PathBuf) {
 /// Speaks text through the screen reader. `interrupt` cuts off speech in
 /// progress; otherwise the screen reader queues it.
 pub fn speak(text: &str, interrupt: bool) {
+    if let Ok(mut history) = HISTORY_LINES.lock() {
+        if history.lines.len() == HISTORY {
+            history.lines.pop_front();
+            history.first += 1;
+        }
+        history.lines.push_back(if interrupt { format!("! {text}") } else { text.to_owned() });
+    }
     send(Command::Speak { text: text.to_owned(), interrupt });
+}
+
+/// Ends the speech thread, shutting Prism down, and waits briefly for it.
+pub fn shutdown() {
+    let (done, wait) = mpsc::channel();
+    send(Command::Shutdown(done));
+    // If the thread never started or already ended, the command is dropped
+    // with the channel and the wait ends at once.
+    if let Err(mpsc::RecvTimeoutError::Timeout) = wait.recv_timeout(SHUTDOWN_WAIT) {
+        log::log("speech: the thread did not end in time");
+    }
+}
+
+/// The lines spoken from index `since` on, each as `index: text` (a leading
+/// `!` marks an interrupting line), after a `cursor:` line giving the index
+/// to ask from next time.
+pub fn history(since: u64) -> String {
+    let Ok(history) = HISTORY_LINES.lock() else { return String::new() };
+    let start = since.max(history.first);
+    let next = history.first + history.lines.len() as u64;
+    let mut text = format!("cursor: {next}\n");
+    for (offset, line) in history.lines.iter().enumerate().skip((start - history.first) as usize) {
+        text.push_str(&format!("{}: {line}\n", history.first + offset as u64));
+    }
+    text
 }
 
 /// Silences speech in progress.
@@ -173,6 +260,7 @@ unsafe fn load(prism: &Path, plugins: &[PathBuf]) -> Result<Backend, String> {
         let initialize: BackendInitialize = symbol(library, c"prism_backend_initialize")?;
         let output: BackendOutput = symbol(library, c"prism_backend_output")?;
         let stop: BackendStop = symbol(library, c"prism_backend_stop")?;
+        let shutdown: Shutdown = symbol(library, c"prism_shutdown")?;
 
         let builder = builder_new();
         if builder.is_null() {
@@ -205,15 +293,17 @@ unsafe fn load(prism: &Path, plugins: &[PathBuf]) -> Result<Backend, String> {
         // above Prism's built-in ones, so a running plugin reader wins.
         let handle = acquire_best(context);
         if handle.is_null() {
+            shutdown(context);
             return Err("no speech backend available".into());
         }
         let err = initialize(handle);
         if err != 0 && err != PRISM_ERROR_ALREADY_INITIALIZED {
+            shutdown(context);
             return Err(format!("prism_backend_initialize returned {err}"));
         }
         let name = backend_name(handle);
         let name = if name.is_null() { "unknown".into() } else { CStr::from_ptr(name).to_string_lossy() };
         log::log(&format!("speech ready: {name}"));
-        Ok(Backend { handle, output, stop })
+        Ok(Backend { context, handle, output, stop, shutdown })
     }
 }

@@ -3,7 +3,7 @@
 //! The engine keeps its `lua_State*` in the global
 //! `sgg::ScriptManager::LuaInterface`. The state stays at one address for the
 //! whole session but is reset in place on every save load, after which the
-//! loader thread re-runs every game script (see docs/devlog.md, S3).
+//! engine's loader thread re-runs every game script (see docs/devlog.md, S3).
 //!
 //! Calling into Lua while another engine thread is inside it corrupts the
 //! game, so every call goes through [`with_state`], which runs only on the
@@ -17,7 +17,7 @@ use std::ffi::{CStr, c_char, c_int, c_void};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 
-use crate::log;
+use hades2access_common::log;
 
 type LuaState = c_void;
 type LoadBufferX =
@@ -34,11 +34,17 @@ type CreateTable = unsafe extern "C" fn(*mut LuaState, c_int, c_int);
 type PushCClosure = unsafe extern "C" fn(*mut LuaState, CFunction, c_int);
 type Type = unsafe extern "C" fn(*mut LuaState, c_int) -> c_int;
 type ToBoolean = unsafe extern "C" fn(*mut LuaState, c_int) -> c_int;
+type GetField = unsafe extern "C" fn(*mut LuaState, c_int, *const c_char);
+type PushNumber = unsafe extern "C" fn(*mut LuaState, f64);
+type PushBoolean = unsafe extern "C" fn(*mut LuaState, c_int);
+type PushNil = unsafe extern "C" fn(*mut LuaState);
+type ToNumberX = unsafe extern "C" fn(*mut LuaState, c_int, *mut c_int) -> f64;
 
 /// A C function callable from Lua.
 pub type CFunction = unsafe extern "C" fn(*mut c_void) -> c_int;
 
 const LUA_TTABLE: c_int = 5;
+const LUA_TFUNCTION: c_int = 6;
 
 /// Byte offset of `unsigned short nCcalls` in Lua 5.2's `struct lua_State`
 /// (lstate.h): next 8, tt 1, marked 1, status 1, then pointers top, l_G, ci,
@@ -66,6 +72,11 @@ struct Api {
     pushcclosure: PushCClosure,
     type_of: Type,
     toboolean: ToBoolean,
+    getfield: GetField,
+    pushnumber: PushNumber,
+    pushboolean: PushBoolean,
+    pushnil: PushNil,
+    tonumberx: ToNumberX,
 }
 
 // SAFETY: the table holds addresses of functions and globals in the game
@@ -109,6 +120,11 @@ pub fn init(
             pushcclosure: cast::<*const c_void, PushCClosure>(get(c"lua_pushcclosure")?),
             type_of: cast::<*const c_void, Type>(get(c"lua_type")?),
             toboolean: cast::<*const c_void, ToBoolean>(get(c"lua_toboolean")?),
+            getfield: cast::<*const c_void, GetField>(get(c"lua_getfield")?),
+            pushnumber: cast::<*const c_void, PushNumber>(get(c"lua_pushnumber")?),
+            pushboolean: cast::<*const c_void, PushBoolean>(get(c"lua_pushboolean")?),
+            pushnil: cast::<*const c_void, PushNil>(get(c"lua_pushnil")?),
+            tonumberx: cast::<*const c_void, ToNumberX>(get(c"lua_tonumberx")?),
         }
     };
     API.set(api).map_err(|_| "Lua already initialized".to_owned())
@@ -242,6 +258,68 @@ impl Lua<'_> {
         }
     }
 
+    /// Compiles and runs a chunk of Lua source; the error text if it fails.
+    /// `name` appears in error messages and tracebacks, such as
+    /// `@lua/host/host.lua`.
+    pub fn run(&self, source: &str, name: &CStr) -> Result<(), String> {
+        let api = self.api;
+        let lua = self.state;
+        // SAFETY: inside with_state; the stack is restored before returning.
+        unsafe {
+            let top = (api.gettop)(lua);
+            let mut status =
+                (api.loadbufferx)(lua, source.as_ptr().cast(), source.len(), name.as_ptr(), c"t".as_ptr());
+            if status == 0 {
+                status = (api.pcallk)(lua, 0, 0, 0, 0, std::ptr::null());
+            }
+            let result = if status == 0 { Ok(()) } else { Err(self.top_text()) };
+            (api.settop)(lua, top);
+            result
+        }
+    }
+
+    /// Calls `table.field(args...)` for a global table, discarding results.
+    /// Ok(false) if the table or function does not exist; the error text if
+    /// the call fails.
+    pub fn call_field(&self, table: &CStr, field: &CStr, args: &[f64]) -> Result<bool, String> {
+        let api = self.api;
+        let lua = self.state;
+        // SAFETY: inside with_state; the stack is restored before returning.
+        unsafe {
+            let top = (api.gettop)(lua);
+            (api.getglobal)(lua, table.as_ptr());
+            if (api.type_of)(lua, -1) != LUA_TTABLE {
+                (api.settop)(lua, top);
+                return Ok(false);
+            }
+            (api.getfield)(lua, -1, field.as_ptr());
+            if (api.type_of)(lua, -1) != LUA_TFUNCTION {
+                (api.settop)(lua, top);
+                return Ok(false);
+            }
+            for &arg in args {
+                (api.pushnumber)(lua, arg);
+            }
+            let status = (api.pcallk)(lua, args.len() as c_int, 0, 0, 0, std::ptr::null());
+            let result = if status == 0 { Ok(true) } else { Err(self.top_text()) };
+            (api.settop)(lua, top);
+            result
+        }
+    }
+
+    /// The value on top of the stack as text (for error messages).
+    unsafe fn top_text(&self) -> String {
+        // SAFETY: inside with_state, with a value on the stack.
+        unsafe {
+            let text = (self.api.tolstring)(self.state, -1, std::ptr::null_mut());
+            if text.is_null() {
+                "(error is not a string)".into()
+            } else {
+                CStr::from_ptr(text).to_string_lossy().into_owned()
+            }
+        }
+    }
+
     /// Evaluates Lua source in the game and returns its printed output and
     /// results as text. Errors in the source are reported in the text.
     pub fn eval(&self, source: &str) -> String {
@@ -301,6 +379,30 @@ impl Args {
             let text = (self.api.tolstring)(self.state, index, std::ptr::null_mut());
             (!text.is_null()).then(|| CStr::from_ptr(text).to_string_lossy().into_owned())
         }
+    }
+
+    /// The argument at a 1-based index as a number, if it is one or a string
+    /// that converts.
+    pub fn number(&self, index: c_int) -> Option<f64> {
+        let mut is_number: c_int = 0;
+        // SAFETY: a valid state inside a C function call.
+        let value = unsafe { (self.api.tonumberx)(self.state, index, &mut is_number) };
+        (is_number != 0).then_some(value)
+    }
+
+    pub fn push_number(&self, value: f64) {
+        // SAFETY: a valid state inside a C function call.
+        unsafe { (self.api.pushnumber)(self.state, value) }
+    }
+
+    pub fn push_boolean(&self, value: bool) {
+        // SAFETY: a valid state inside a C function call.
+        unsafe { (self.api.pushboolean)(self.state, c_int::from(value)) }
+    }
+
+    pub fn push_nil(&self) {
+        // SAFETY: a valid state inside a C function call.
+        unsafe { (self.api.pushnil)(self.state) }
     }
 
     /// The argument at a 1-based index as a boolean (Lua truthiness).

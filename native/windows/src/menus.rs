@@ -8,7 +8,9 @@
 //! symbol is the address objects point at, with no offset-to-top before it,
 //! and the entry's index is found by matching the implementations, as on Mac.
 //!
-//! The field offsets are the Mac's, confirmed in the Windows build 1.143476:
+//! The hook calls the original, then hands the component to the core, which
+//! reads its fields (`native/core/src/menus.rs`). The field offsets are the
+//! Mac's, confirmed in the Windows build 1.143476:
 //! `GUIComponent::ToString` takes the data name at + 0x90,
 //! `MiscSettingsScreen::UpdateButtonStates` reads the option at + 0x4a0, and
 //! Hell2Modding's `tolk.hpp` records the button's text box at + 0x580 and its
@@ -17,8 +19,8 @@
 use std::ffi::c_void;
 use std::sync::OnceLock;
 
-use hades2access_core::log;
-use hades2access_core::menus::{self, Focus};
+use hades2access_common::log;
+use hades2access_loader::host;
 
 use crate::pe;
 use crate::symbols::Symbols;
@@ -49,11 +51,6 @@ const ON_SELECTED: &[&str] = &[
 /// Virtual table entries searched for `OnSelected` in the button table.
 const VTABLE_SEARCH: usize = 128;
 
-const COMPONENT_DATA_NAME: usize = 0x90;
-const COMPONENT_OPTION: usize = 0x4a0;
-const BUTTON_TEXT_BOX: usize = 0x580;
-const TEXT_BOX_TEXT: usize = 0x5a8;
-
 type OnSelectedFn = unsafe extern "C" fn(*mut c_void, *mut c_void);
 
 /// A hooked table: the address objects point at, the original entry, and
@@ -65,11 +62,6 @@ struct Hooked {
 }
 
 static HOOKED: OnceLock<Vec<Hooked>> = OnceLock::new();
-
-/// The PDB names this module needs.
-pub fn symbol_names() -> impl Iterator<Item = &'static str> {
-    CLASSES.iter().map(|c| c.vtable).chain(ON_SELECTED.iter().copied())
-}
 
 pub fn install(symbols: &Symbols) {
     let implementations: Vec<usize> = ON_SELECTED.iter().filter_map(|n| symbols.get(n)).collect();
@@ -121,43 +113,6 @@ unsafe extern "C" fn on_selected_hook(component: *mut c_void, previous: *mut c_v
     };
     // SAFETY: the game's own arguments, passed to the original entry.
     unsafe { (hooked.original)(component, previous) };
-    // SAFETY: as above.
-    let focus = unsafe { describe(component.cast(), hooked.is_button) };
-    menus::on_focus(focus);
-}
-
-unsafe fn describe(component: *const u8, is_button: bool) -> Focus {
-    // SAFETY: offsets within a live component of the hooked class.
-    unsafe {
-        let text = if is_button {
-            let text_box = component.add(BUTTON_TEXT_BOX).cast::<*const u8>().read();
-            if text_box.is_null() { String::new() } else { read_string(text_box.add(TEXT_BOX_TEXT)) }
-        } else {
-            String::new()
-        };
-        Focus {
-            name: read_string(component.add(COMPONENT_DATA_NAME)),
-            text,
-            option: read_string(component.add(COMPONENT_OPTION)),
-        }
-    }
-}
-
-/// Reads an `eastl::basic_string<char>`: 24 bytes, whose last byte is
-/// negative when the text is on the heap (pointer, then length) and otherwise
-/// holds 23 minus the length of text stored inline.
-unsafe fn read_string(string: *const u8) -> String {
-    // SAFETY: string points at a live eastl::basic_string<char>.
-    unsafe {
-        let last = string.add(23).cast::<i8>().read();
-        let (data, len) = if last < 0 {
-            (string.cast::<*const u8>().read(), string.add(8).cast::<usize>().read())
-        } else {
-            (string, 23 - last as usize)
-        };
-        if data.is_null() || len > 4096 {
-            return String::new();
-        }
-        String::from_utf8_lossy(std::slice::from_raw_parts(data, len)).into_owned()
-    }
+    // SAFETY: the component the game is selecting, live for its handler.
+    unsafe { host::menu_selected(component, hooked.is_button) };
 }

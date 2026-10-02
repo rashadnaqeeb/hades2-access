@@ -1,11 +1,12 @@
 //! The per-frame tick on the game's main thread.
 //!
-//! Platform entry layers call [`frame`] once per game frame from a function
-//! the engine calls on its main thread every frame (on macOS,
+//! The loader calls [`frame`] once per game frame from a function the engine
+//! calls on its main thread every frame (on macOS,
 //! `-[MetalKitApplication update]`; on Windows, the end of the game's message
-//! pump in `PeekMessageA`). It is the only place native code calls
-//! into Lua, and it runs in a fixed order: watch the Lua environment, keep
-//! the native bridge installed, then run dev server jobs.
+//! pump in `PeekMessageA`). It is the only place native code calls into Lua,
+//! and it runs in a fixed order: watch the Lua environment, keep the native
+//! bridge and the Lua host installed, tick the Lua host, then the C++ menu
+//! reader and dev server jobs.
 //!
 //! During loading the engine calls its update in a tight loop, tens of
 //! thousands of times a second, so everything here must stay cheap.
@@ -14,13 +15,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use crate::log;
+use hades2access_common::log;
 
 static FRAMES: AtomicU64 = AtomicU64::new(0);
 
 /// Frames per second over the last completed window. A high rate means the
-/// engine is in its loading loop.
-static RECENT_RATE: AtomicU64 = AtomicU64::new(0);
+/// engine is in its loading loop. Unknown, and so treated as loading, until
+/// the first window after this core started completes.
+static RECENT_RATE: AtomicU64 = AtomicU64::new(u64::MAX);
 const RATE_WINDOW: Duration = Duration::from_millis(250);
 
 struct RateWindow {
@@ -39,9 +41,10 @@ pub fn frame() {
     measure_rate(frames);
     crate::lua::on_frame();
     crate::bridge::on_frame();
+    crate::luahost::on_frame();
     crate::menus::on_frame();
     #[cfg(feature = "devserver")]
-    crate::devserver::pump();
+    crate::routes::pump();
 }
 
 /// Number of frames ticked since the process started.

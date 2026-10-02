@@ -1,4 +1,4 @@
-//! Hades 2 Access Windows entry layer.
+//! Hades 2 Access Windows entry layer: the permanent loader.
 //!
 //! A proxy `winmm.dll` in the game's `Ship` folder. The game imports
 //! WINMM.dll and Windows looks in the executable's folder first, so ours
@@ -8,19 +8,23 @@
 //! it too, and in them it only forwards. This crate holds only what is
 //! inherently Windows: the DLL entry point, import table hooks (message pump,
 //! key state, gamepad, command line), the C++ menu hook, and PDB symbol
-//! resolution. Everything else lives in `hades2access-core`. On other
-//! platforms the crate is empty, so the whole workspace builds everywhere.
+//! resolution. Each hook forwards to the core through `hades2access-loader`,
+//! which loads the core on the first frame tick after the PDB is read. On
+//! other platforms the crate is empty, so the whole workspace builds
+//! everywhere.
 //!
 //! Each native piece can be turned off on its own with a file named
-//! `disable-<piece>` in the install directory (`tick`, `input`, `menus`,
-//! `audio`, `speech`), and logs a line before and after it installs, so after
-//! a crash the last log line names the piece to turn off.
+//! `disable-<piece>` in the install directory (`tick`, `input`, `menus`),
+//! and logs a line before and after it installs, so after a crash the last
+//! log line names the piece to turn off.
 
 #![cfg(windows)]
 
 use std::ffi::c_void;
+use std::sync::OnceLock;
 
-use hades2access_core::{audio, dylib, log, lua, paths, speech};
+use hades2access_common::{log, paths};
+use hades2access_loader::host;
 
 #[cfg(feature = "devserver")]
 mod cmdline;
@@ -32,6 +36,9 @@ mod symbols;
 mod win;
 
 const DLL_PROCESS_ATTACH: u32 = 1;
+
+/// Every public symbol in the PDB, once the init thread has read it.
+static SYMBOLS: OnceLock<symbols::Symbols> = OnceLock::new();
 
 #[unsafe(no_mangle)]
 extern "system" fn DllMain(module: *mut c_void, reason: u32, _reserved: *mut c_void) -> i32 {
@@ -72,6 +79,11 @@ fn attach() {
         Some(dir) => log::log(&format!("install directory {}", dir.display())),
         None => log::log("no install directory"),
     }
+    host::init(host::Platform {
+        symbol: |name| SYMBOLS.get()?.get(name),
+        ready: || SYMBOLS.get().is_some(),
+        loader_file: std::env::current_exe().ok().map(|exe| exe.with_file_name("winmm.dll")),
+    });
     #[cfg(feature = "devserver")]
     cmdline::install();
     install("tick", messages::enable_tick);
@@ -85,26 +97,20 @@ fn attach() {
     }
 }
 
-/// Everything that loads files or libraries, off the loader lock: speech,
-/// the PDB, and what needs engine addresses from it. Until it finishes, the
-/// tick runs without Lua.
+/// Everything that loads files, off the loader lock: the PDB and the menu
+/// hook that needs its addresses. Until it finishes, the tick runs without
+/// a core.
 fn start() {
-    install("speech", start_speech);
-    let names: Vec<&str> = [LUA_INTERFACE, IS_PARSING_SCRIPTS, FMOD_CORE_SYSTEM, LISTENER_LOCATION, AUDIO_DATA]
-        .into_iter()
-        .chain(menus::symbol_names())
-        .collect();
-    match symbols::load(&names, LUA_API_PREFIXES) {
+    match symbols::load() {
         Ok(symbols) => {
-            log::log(&format!("PDB read: {} symbols kept", symbols.len()));
-            resolve_lua(&symbols);
-            install("audio", || resolve_audio(&symbols));
+            log::log(&format!("PDB read: {} symbols", symbols.len()));
             install("menus", || menus::install(&symbols));
+            let _ = SYMBOLS.set(symbols);
         }
-        Err(err) => log::log(&format!("Lua, audio and menus disabled: {err}")),
+        Err(err) => log::log(&format!("the core and menus are disabled: {err}")),
     }
     #[cfg(feature = "devserver")]
-    hades2access_core::devserver::start_if_enabled();
+    hades2access_loader::devsocket::start_if_enabled();
 }
 
 /// Whether a piece may install: false if its `disable-<piece>` file exists.
@@ -125,65 +131,4 @@ fn install(piece: &str, f: impl FnOnce()) {
     log::log(&format!("{piece}: installing"));
     f();
     log::log(&format!("{piece}: installed"));
-}
-
-/// The engine global that holds the live `lua_State*`.
-const LUA_INTERFACE: &str = "?LuaInterface@ScriptManager@sgg@@2ULua@@A";
-/// `sgg::ScriptManager::sIsParsingScripts`, a volatile unsigned int.
-const IS_PARSING_SCRIPTS: &str = "?sIsParsingScripts@ScriptManager@sgg@@0IC";
-/// The Lua C API is linked in with C names but not exported.
-const LUA_API_PREFIXES: &[&str] = &["lua_", "luaL_"];
-
-fn resolve_lua(symbols: &symbols::Symbols) {
-    let (Some(lua_interface), Some(is_parsing_scripts)) = (symbols.get(LUA_INTERFACE), symbols.get(IS_PARSING_SCRIPTS))
-    else {
-        log::log("Lua disabled: ScriptManager globals not found");
-        return;
-    };
-    let resolve = |name: &std::ffi::CStr| symbols.get(name.to_str().ok()?).map(|address| address as *const c_void);
-    match lua::init(lua_interface, is_parsing_scripts, resolve) {
-        Ok(()) => log::log(&format!("Lua API resolved; LuaInterface at {lua_interface:#x}")),
-        Err(err) => log::log(&format!("Lua disabled: {err}")),
-    }
-}
-
-const FMOD_CORE_SYSTEM: &str = "?mFmodCoreSystemPtr@AudioManager@sgg@@3PEAVSystem@FMOD@@EA";
-const LISTENER_LOCATION: &str = "?mListenerLocation@AudioManager@sgg@@3VVector2@Vectormath@@A";
-/// `sgg::AudioData::Data`; the listener height is the float at offset 0x10,
-/// read there by `AudioManager::SetListenerLocation`, as on Mac.
-const AUDIO_DATA: &str = "?Data@AudioData@sgg@@2UAudioDataDef@2@A";
-const LISTENER_HEIGHT_OFFSET: usize = 0x10;
-
-fn resolve_audio(symbols: &symbols::Symbols) {
-    let (Some(system), Some(listener), Some(audio_data)) =
-        (symbols.get(FMOD_CORE_SYSTEM), symbols.get(LISTENER_LOCATION), symbols.get(AUDIO_DATA))
-    else {
-        log::log("audio disabled: AudioManager globals not found");
-        return;
-    };
-    // The game has already loaded its fmod.dll; this finds that copy.
-    let fmod = match std::env::current_exe().map(|exe| exe.with_file_name("fmod.dll")) {
-        Ok(path) => dylib::Library::open(&path),
-        Err(err) => Err(err.to_string()),
-    };
-    let fmod = match fmod {
-        Ok(fmod) => fmod,
-        Err(err) => {
-            log::log(&format!("audio disabled: {err}"));
-            return;
-        }
-    };
-    let globals = audio::Globals { system, listener, listener_height: audio_data + LISTENER_HEIGHT_OFFSET };
-    match audio::init(globals, |name| fmod.symbol(name)) {
-        Ok(()) => log::log("audio: FMOD exports resolved"),
-        Err(err) => log::log(&format!("audio disabled: {err}")),
-    }
-}
-
-fn start_speech() {
-    let Some(dir) = paths::mod_install_dir() else {
-        log::log("speech disabled: no install directory");
-        return;
-    };
-    speech::start(dir.join("prism.dll"), dir.join("prism-plugins"));
 }

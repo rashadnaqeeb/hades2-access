@@ -1,0 +1,113 @@
+-- The input pipeline: native key events to the mod's actions.
+--
+-- Each frame: drain the native events, decide the live categories (from
+-- what is on screen; for now only "global"), perform the action each key
+-- press matches, and tell the native layer which chords the game must not
+-- see. Each action's chords are a setting under "keys.<action id>", so
+-- they persist and can be rebound.
+
+local core_input = require("core.input")
+local keys = require("core.keys")
+local log = require("core.log")
+local native = require("mod.native")
+local settings = require("mod.settings")
+
+local input = {}
+
+local registry = nil
+local keymap = nil
+local categories = nil
+-- The swallow spec last sent; native compares too, but this skips building it.
+local live_key = nil
+local live = nil
+local spec = ""
+
+-- Returns the live categories, most specific first. The screen manager
+-- replaces this.
+function input.set_categories(fn)
+    categories = fn
+end
+
+function input.load()
+    registry = core_input.new()
+    keymap = keys.map(native.platform())
+    categories = function()
+        return { "global" }
+    end
+    live_key = nil
+end
+
+-- Adds an action (see core.input) with a setting for its chords.
+function input.register(spec_fields)
+    local action = registry:add(spec_fields)
+    local setting = settings.category("keys"):bindings(action.id, action.default_bindings)
+    local function apply(chords)
+        for _, problem in ipairs(registry:set_bindings(action.id, chords)) do
+            log.warn("keys.%s: %s", action.id, problem)
+        end
+        live_key = nil
+    end
+    apply(setting:get())
+    setting:on_change(apply)
+    return action
+end
+
+local function perform(action)
+    local ok, err = xpcall(action.perform, debug.traceback)
+    if not ok then
+        log.error("action %s failed: %s", action.id, tostring(err))
+    end
+end
+
+function input.tick()
+    local current = categories()
+    local key = table.concat(current, " ")
+    if key ~= live_key then
+        live_key = key
+        live = registry:live(current)
+        spec = registry:swallow_spec(live, keymap.code)
+    end
+    native.set_swallowed(spec)
+    local events = native.input_events()
+    if events == "" then
+        return
+    end
+    for _, event in ipairs(core_input.parse_events(events)) do
+        local action = registry:match(event, live, keymap.name)
+        if action then
+            perform(action)
+        end
+    end
+end
+
+-- Performs an action by id, as its key would (the dev server's POST /input).
+function input.fire(id)
+    local action = registry and registry:get(id)
+    if not action then
+        local ids = {}
+        for _, known in ipairs(registry and registry.actions or {}) do
+            ids[#ids + 1] = known.id
+        end
+        return "unknown action " .. tostring(id) .. "; actions: " .. table.concat(ids, ", ")
+    end
+    perform(action)
+    return "performed " .. id
+end
+
+function input.describe()
+    local lines = {}
+    for _, action in ipairs(registry.actions) do
+        local chords = {}
+        for _, chord in ipairs(action.chords) do
+            chords[#chords + 1] = chord.text
+        end
+        lines[#lines + 1] = action.id .. " (" .. action.category .. "): " .. table.concat(chords, ", ")
+    end
+    return "live categories: " .. tostring(live_key) .. "\nswallowed: " .. spec .. "\n" .. table.concat(lines, "\n")
+end
+
+function input.dispose()
+    native.set_swallowed("")
+end
+
+return input

@@ -15,7 +15,7 @@
 use std::ffi::{CStr, c_int, c_uint, c_void};
 use std::sync::{Mutex, OnceLock};
 
-use crate::log;
+use hades2access_common::log;
 
 #[repr(C)]
 struct Vector {

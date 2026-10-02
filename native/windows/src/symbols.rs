@@ -13,7 +13,8 @@ use pdb::FallibleIterator;
 
 use crate::pe;
 
-/// Addresses of the public symbols that were asked for, by decorated name.
+/// Addresses of every public symbol, by decorated name (about 39,000; the
+/// core may ask for any of them after a reload).
 pub struct Symbols(HashMap<String, usize>);
 
 impl Symbols {
@@ -26,9 +27,8 @@ impl Symbols {
     }
 }
 
-/// Reads the PDB beside the executable, keeping the symbols named in `names`
-/// and those whose names start with one of `prefixes`.
-pub fn load(names: &[&str], prefixes: &[&str]) -> Result<Symbols, String> {
+/// Reads the PDB beside the executable.
+pub fn load() -> Result<Symbols, String> {
     let path = std::env::current_exe().map_err(|e| e.to_string())?.with_extension("pdb");
     let fail = |e: pdb::Error| format!("{}: {e}", path.display());
     let file = std::fs::File::open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -55,9 +55,6 @@ pub fn load(names: &[&str], prefixes: &[&str]) -> Result<Symbols, String> {
     while let Some(symbol) = symbols.next().map_err(fail)? {
         let Ok(pdb::SymbolData::Public(public)) = symbol.parse() else { continue };
         let name = public.name.to_string();
-        if !names.contains(&name.as_ref()) && !prefixes.iter().any(|p| name.starts_with(p)) {
-            continue;
-        }
         if let Some(rva) = public.offset.to_rva(&address_map) {
             found.insert(name.into_owned(), base + rva.0 as usize);
         }

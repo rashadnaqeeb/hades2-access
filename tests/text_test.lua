@@ -1,0 +1,67 @@
+local text = require("core.text")
+
+test("removes formats and keeps the words", function()
+    eq(text.clean("{#BoldFormatGraft}Arcana Cards{#Prev}."), "Arcana Cards.")
+    eq(text.clean("{I} {#LockedFormat}Check?"), "Check?")
+end)
+
+test("drops variables, icons and glyphs without a resolver", function()
+    eq(text.clean("Spend {!Icons.Currency} {$ResourceData.Money.Name} now"), "Spend now")
+    eq(text.clean("press {CF} to switch"), "press to switch")
+end)
+
+test("asks the resolver for each kind", function()
+    local asked = {}
+    local result = text.clean("{I} Use {$Keywords.Spell} for {!Icons.Mana} {^Inc}", function(kind, name)
+        asked[#asked + 1] = kind .. ":" .. name
+        if kind == "var" then
+            return "Hex"
+        end
+        if kind == "glyph" then
+            return "Interact"
+        end
+    end)
+    eq(result, "Interact Use Hex for")
+    eq(asked, { "glyph:I", "var:Keywords.Spell", "icon:Icons.Mana", "include:Inc" })
+end)
+
+test("leaves braces that are not markup", function()
+    eq(text.clean("a {lowercase} b"), "a {lowercase} b")
+end)
+
+test("turns line breaks into sentence breaks", function()
+    eq(text.clean("Title\\n\\n Using the Altar"), "Title. Using the Altar")
+    eq(text.clean("Done.\nNext"), "Done. Next")
+    eq(text.clean("region: \\n {#NameHighlightFormat}The CROSSROADS"), "region: The CROSSROADS")
+end)
+
+test("removes inline images and layout codes", function()
+    eq(text.clean("@GUI\\Shell\\EasyMode {#SpecialMenuSettingLightFormat}God Mode"), "God Mode")
+    eq(text.clean("Name\\Column 400 Value"), "Name Value")
+    eq(text.clean("progress saves whenever @GUI\\Icons\\LoadingSymbol_01 appears"), "progress saves whenever appears")
+    eq(text.clean("\\[Locked\\]"), "[Locked]")
+end)
+
+test("keeps UTF-8 letters whole", function()
+    -- Cyrillic Р is D0 A0; the A0 byte must not be taken for a space.
+    eq(text.clean("\208\160\208\190\208\183\208\176"), "\208\160\208\190\208\183\208\176")
+    eq(text.clean("a\194\160b"), "a b")
+end)
+
+test("returns empty text when nothing speakable is left", function()
+    eq(text.clean("{!Icons.Bullet}"), "")
+    eq(text.clean(" . "), "")
+    eq(text.clean(nil), "")
+end)
+
+test("trims", function()
+    eq(text.trim("  a b \n"), "a b")
+end)
+
+test("reads a save slot as the load screen shows it", function()
+    local slot = "region: \\n {#NameHighlightFormat}EREBUS \\break 30  \\break 30 nights: \\n "
+        .. "{#NameHighlightFormat}128 \\break 30  \\break 30 kudos: \\n {#NameHighlightFormat}55,567"
+        .. "@Items/Resources/Alchemy/CosmeticsPointsPrestige_Text \\break 30  \\break 30 updated: \\n "
+        .. "{#NameHighlightFormat}02 Oct 2026 09:05AM \\break 30  \\break 30 "
+    eq(text.clean(slot), "region: EREBUS nights: 128 kudos: 55,567 updated: 02 Oct 2026 09:05AM")
+end)

@@ -6,8 +6,7 @@ S.samples = {}
 thread(function()
 	for _ = 1, 40 do
 		local h = GetLocation({ Id = CurrentRun.Hero.ObjectId })
-		local x, y = (Hades2AccessNative.listener() or ""):match("(%S+) (%S+)")
-		x, y = tonumber(x), tonumber(y)
+		local x, y = Hades2AccessNative.listener()
 		if x then
 			S.samples[#S.samples + 1] = string.format("%.0f,%.0f d=%.0f", x - h.X, y - h.Y, math.sqrt((x - h.X) ^ 2 + (y - h.Y) ^ 2))
 		end

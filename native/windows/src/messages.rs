@@ -17,7 +17,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use hades2access_core::{log, tick};
+use hades2access_common::log;
+use hades2access_loader::host;
 
 use crate::input;
 use crate::pe;
@@ -125,7 +126,7 @@ unsafe extern "system" fn peek_message(msg: *mut Msg, window: Hwnd, first: u32, 
     }
     if result == 0 && main && removing && TICK.load(Ordering::Relaxed) {
         EMPTY_PEEKS.fetch_add(1, Ordering::Relaxed);
-        tick::frame();
+        host::frame();
         log_stats();
     }
     result

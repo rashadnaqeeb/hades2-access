@@ -3,7 +3,7 @@ name = "hades2access-windows"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Hades 2 Access Windows entry layer: a proxy winmm.dll the game loads from its Ship folder."
+description = "Hades 2 Access Windows entry layer: the permanent loader, a proxy winmm.dll the game loads from its Ship folder."
 
 [lib]
 # Named for the DLL it stands in for: the game imports WINMM.dll and Windows
@@ -12,10 +12,11 @@ name = "winmm"
 crate-type = ["cdylib"]
 
 [dependencies]
-hades2access-core = { path = "../core" }
+hades2access-common = { path = "../common" }
+hades2access-loader = { path = "../loader" }
 
 [target.'cfg(windows)'.dependencies]
 pdb = "0.8"
 
 [features]
-devserver = ["hades2access-core/devserver"]
+devserver = ["hades2access-loader/devserver"]

@@ -78,6 +78,17 @@ unsafe extern "C" {
 /// `RTLD_DEFAULT`: search every loaded image.
 const RTLD_DEFAULT: *mut c_void = -2isize as *mut c_void;
 
+/// The loader's symbol lookup: a mangled engine name (starting `__Z`) in the
+/// executable's symbol table, otherwise an exported C name (without the
+/// leading underscore) such as the Lua API.
+pub fn lookup(name: &str) -> Option<usize> {
+    if name.starts_with("__Z") {
+        return find_in_executable(&[name]).get(name).copied();
+    }
+    let name = std::ffi::CString::new(name).ok()?;
+    exported(&name).map(|address| address as usize)
+}
+
 /// Looks up an exported symbol by its C name (without the leading underscore).
 pub fn exported(name: &CStr) -> Option<*const c_void> {
     // SAFETY: dlsym with RTLD_DEFAULT and a valid C string.

@@ -7,7 +7,8 @@
 
 use std::sync::OnceLock;
 
-use hades2access_core::{log, tick};
+use hades2access_common::log;
+use hades2access_loader::host;
 
 use crate::objc::{self, Id, Imp, Sel};
 
@@ -34,5 +35,5 @@ extern "C" fn update(this: Id, sel: Sel) {
     if let Some(original) = ORIGINAL_UPDATE.get() {
         original(this, sel);
     }
-    tick::frame();
+    host::frame();
 }

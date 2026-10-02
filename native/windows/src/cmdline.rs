@@ -13,7 +13,8 @@
 use std::ffi::{CString, c_char, c_int};
 use std::sync::OnceLock;
 
-use hades2access_core::{devserver, log, paths};
+use hades2access_common::log;
+use hades2access_loader::devsocket;
 
 use crate::pe;
 
@@ -41,7 +42,7 @@ unsafe impl Sync for Extended {}
 static EXTENDED: OnceLock<Option<Extended>> = OnceLock::new();
 
 pub fn install() {
-    if !paths::mod_install_dir().is_some_and(|dir| dir.join(devserver::MARKER).exists()) {
+    if !devsocket::enabled() {
         return;
     }
     // argv first: argc alone would count an argument argv does not have.

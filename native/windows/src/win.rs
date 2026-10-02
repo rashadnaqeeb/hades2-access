@@ -32,6 +32,11 @@ pub const WM_SYSKEYDOWN: u32 = 0x104;
 pub const WM_SYSKEYUP: u32 = 0x105;
 pub const PAGE_READWRITE: u32 = 0x04;
 pub const MAPVK_VK_TO_VSC: u32 = 0;
+pub const VK_SHIFT: i32 = 0x10;
+pub const VK_CONTROL: i32 = 0x11;
+pub const VK_MENU: i32 = 0x12;
+pub const VK_LWIN: i32 = 0x5b;
+pub const VK_RWIN: i32 = 0x5c;
 
 #[link(name = "kernel32")]
 unsafe extern "system" {
@@ -48,4 +53,5 @@ unsafe extern "system" {
     pub fn GetCursorPos(point: *mut Point) -> Bool;
     pub fn EnumThreadWindows(thread: u32, callback: extern "system" fn(Hwnd, isize) -> Bool, param: isize) -> Bool;
     pub fn IsWindowVisible(window: Hwnd) -> Bool;
+    pub fn GetKeyState(key: i32) -> i16;
 }

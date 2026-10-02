@@ -1,0 +1,17 @@
+[package]
+name = "hades2access-loader"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Hades 2 Access loader: the permanent part of the native host, shared by the platform entry layers. Loads the core and swaps it on reload."
+
+[lib]
+name = "hades2access_loader"
+
+[dependencies]
+hades2access-common = { path = "../common" }
+
+[features]
+# The development socket (CLAUDE.md, "The dev loop"). Development deploys
+# enable it; player builds must not.
+devserver = []

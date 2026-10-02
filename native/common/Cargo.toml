@@ -1,0 +1,9 @@
+[package]
+name = "hades2access-common"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Hades 2 Access: what the loader and the core share (the interface between them, logging, paths, shared libraries)."
+
+[lib]
+name = "hades2access_common"

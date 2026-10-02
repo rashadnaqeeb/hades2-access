@@ -2,8 +2,9 @@
 # Builds the mod and deploys it where the game loads it, for development.
 # Run from Git Bash.
 #
-# The proxy DLL goes in the game's Ship folder as winmm.dll, where Windows
-# finds it before the system's copy. Everything else goes in a Hades2Access
+# The proxy DLL (the loader) goes in the game's Ship folder as winmm.dll,
+# where Windows finds it before the system's copy. Everything else (the
+# native core, the Lua and string tables, Prism) goes in a Hades2Access
 # folder in the game's install folder, beside Ship.
 #
 # Machine-local paths come from .env at the repo root: PRISM_DLL (prism.dll
@@ -37,11 +38,20 @@ install_file() {
 	cp "$1" "$2"
 }
 
+# Mirrors a folder.
+install_dir() {
+	rm -rf "$2"
+	cp -R "$1" "$2"
+}
+
 # Built from inside native/ so cargo reads native/.cargo/config.toml, which
 # picks the linker that can make the proxy's forwarded exports.
-(cd "$repo/native" && cargo build --release --features devserver -p hades2access-windows)
+(cd "$repo/native" && cargo build --release --features devserver -p hades2access-windows -p hades2access-core)
 mkdir -p "$dest/prism-plugins"
 install_file "$repo/native/target/release/winmm.dll" "$ship/winmm.dll"
+install_file "$repo/native/target/release/hades2access_core.dll" "$dest/hades2access_core.dll"
+install_dir "$repo/lua" "$dest/lua"
+install_dir "$repo/locale" "$dest/locale"
 
 if [ -n "${PRISM_DLL:-}" ]; then
 	install_file "$PRISM_DLL" "$dest/prism.dll"

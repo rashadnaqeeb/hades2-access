@@ -3,14 +3,15 @@ name = "hades2access-macos"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Hades 2 Access macOS entry layer: a dylib injected into the native arm64 game with DYLD_INSERT_LIBRARIES."
+description = "Hades 2 Access macOS entry layer: the permanent loader, a dylib injected into the native arm64 game with DYLD_INSERT_LIBRARIES."
 
 [lib]
 name = "hades2access"
 crate-type = ["cdylib"]
 
 [dependencies]
-hades2access-core = { path = "../core" }
+hades2access-common = { path = "../common" }
+hades2access-loader = { path = "../loader" }
 
 [features]
-devserver = ["hades2access-core/devserver"]
+devserver = ["hades2access-loader/devserver"]

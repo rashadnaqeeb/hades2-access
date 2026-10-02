@@ -16,8 +16,9 @@ use std::ffi::c_void;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use hades2access_core::input::{self, KeyAction};
-use hades2access_core::log;
+use hades2access_common::abi::{key_action, modifiers};
+use hades2access_common::log;
+use hades2access_loader::host;
 
 use crate::pe;
 use crate::win::{self, Bool, Hwnd, Msg, Point};
@@ -62,16 +63,34 @@ fn hook<F: Copy>(dll: &str, function: &str, replacement: usize, original: &OnceL
 /// true if it must be dropped.
 pub fn report_message(msg: &Msg) -> bool {
     let action = match msg.message {
-        win::WM_KEYDOWN | win::WM_SYSKEYDOWN => KeyAction::Down,
-        win::WM_KEYUP | win::WM_SYSKEYUP => KeyAction::Up,
+        win::WM_KEYDOWN | win::WM_SYSKEYDOWN => key_action::DOWN,
+        win::WM_KEYUP | win::WM_SYSKEYUP => key_action::UP,
         _ => return false,
     };
     if !msg.hwnd.is_null() {
         WINDOW.store(msg.hwnd as usize, Ordering::Relaxed);
     }
     // Bit 30 of a key down's lParam: the key was already down, so a repeat.
-    let repeat = action == KeyAction::Down && msg.lparam & (1 << 30) != 0;
-    input::on_key(msg.wparam as u16, action, repeat, false)
+    let repeat = action == key_action::DOWN && msg.lparam & (1 << 30) != 0;
+    host::key_event(msg.wparam as u16, action, held_modifiers(), repeat, false)
+}
+
+/// The modifiers held as the message is handled, from the real key state
+/// (our own call to user32 is not the game's hooked import).
+fn held_modifiers() -> u8 {
+    let mut mods = 0;
+    for (keys, modifier) in [
+        (&[win::VK_SHIFT][..], modifiers::SHIFT),
+        (&[win::VK_CONTROL][..], modifiers::CONTROL),
+        (&[win::VK_MENU][..], modifiers::ALT),
+        (&[win::VK_LWIN, win::VK_RWIN][..], modifiers::COMMAND),
+    ] {
+        // SAFETY: GetKeyState reads the calling thread's key state.
+        if keys.iter().any(|&key| unsafe { win::GetKeyState(key) } < 0) {
+            mods |= modifier;
+        }
+    }
+    mods
 }
 
 /// The next injected key, as the message the game's pump returns, if one is
@@ -83,16 +102,16 @@ pub fn injected_message(window: Hwnd, first: u32, last: u32) -> Option<Msg> {
         return None;
     }
     let target = if window.is_null() { game_window() } else { window };
-    let key = input::next_injected_key()?;
+    let key = host::next_injected_key()?;
     let (message, up) = match key.action {
-        KeyAction::Down => (win::WM_KEYDOWN, false),
-        KeyAction::Up => (win::WM_KEYUP, true),
-        KeyAction::Modifiers => return None,
+        key_action::DOWN => (win::WM_KEYDOWN, false),
+        key_action::UP => (win::WM_KEYUP, true),
+        _ => return None,
     };
     if target.is_null() && !NO_WINDOW_LOGGED.swap(true, Ordering::Relaxed) {
         log::log("input: no game window known yet; injected keys go nowhere");
     }
-    input::on_key(key.code, key.action, key.repeat, true);
+    host::key_event(key.code, key.action, 0, key.repeat, true);
     let mut cursor = Point::default();
     // SAFETY: plain Win32 queries with valid out-pointers.
     let (scan, time) = unsafe {
@@ -154,7 +173,7 @@ unsafe extern "system" fn get_key_state(key: i32) -> i16 {
     {
         log::log(&format!("input: the game reads GetKeyState for key {code:#04x}"));
     }
-    match input::key_held_override(code) {
+    match host::key_held_override(code) {
         Some(true) => real | i16::MIN,
         Some(false) => real & i16::MAX,
         None => real,
@@ -164,11 +183,11 @@ unsafe extern "system" fn get_key_state(key: i32) -> i16 {
 unsafe extern "C" fn get_button(controller: *mut c_void, button: i32) -> u8 {
     // SAFETY: the game's own arguments, passed to the real function.
     let pressed = ORIGINAL_GET_BUTTON.get().is_some_and(|original| unsafe { original(controller, button) } != 0);
-    u8::from(input::filter_button(button, pressed))
+    u8::from(host::filter_button(button, pressed))
 }
 
 unsafe extern "C" fn get_axis(controller: *mut c_void, axis: i32) -> i16 {
     // SAFETY: as above.
     let value = ORIGINAL_GET_AXIS.get().map_or(0, |original| unsafe { original(controller, axis) });
-    input::filter_axis(axis, value)
+    host::filter_axis(axis, value)
 }

@@ -3,12 +3,16 @@ name = "hades2access-core"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Hades 2 Access shared native core: capabilities the Lua mod calls into. Holds no game behavior."
+description = "Hades 2 Access native core: capabilities the Lua mod calls into, loaded and hot-reloaded by the loader. Holds no game behavior."
 
 [lib]
 name = "hades2access_core"
+crate-type = ["cdylib"]
+
+[dependencies]
+hades2access-common = { path = "../common" }
 
 [features]
-# The development server (CLAUDE.md, "The dev loop"). Development
+# The development server routes (CLAUDE.md, "The dev loop"). Development
 # deploys enable it; player builds must not.
 devserver = []
