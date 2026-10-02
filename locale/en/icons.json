@@ -20,5 +20,13 @@
   "CurseAether": "game:Aether",
   "LoadingSymbol_01": "the saving symbol",
   "ObjectiveSeparator": "\n",
-  "ObjectiveSeparatorDark": "\n"
+  "ObjectiveSeparatorDark": "\n",
+  "AwardRank1": "game:ShrineLevel1",
+  "AwardRank2": "game:ShrineLevel2",
+  "AwardRank3": "game:ShrineLevel3",
+  "AwardRank4": "game:ShrineLevel4",
+  "MetaRank1_Icon": "game:ShrineLevel1",
+  "MetaRank2_Icon": "game:ShrineLevel2",
+  "MetaRank3_Icon": "game:ShrineLevel3",
+  "MetaRank4_Icon": "game:ShrineLevel4"
 }

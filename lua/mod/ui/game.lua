@@ -114,6 +114,13 @@ function game.hover(screen_name, component)
     end
 end
 
+-- Records that the game itself has hovered a component (its handlers have
+-- run), so the next hover tells it the cursor left without running this
+-- one's handlers again.
+function game.hovered(screen_name, component)
+    hovered.screen, hovered.component = screen_name, component
+end
+
 -- Presses a screen's button as HandleScreenInput would. Returns true if the
 -- press went through.
 function game.press(screen, button)

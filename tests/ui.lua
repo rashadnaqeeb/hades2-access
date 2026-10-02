@@ -9,7 +9,7 @@ local ui = {}
 
 -- macOS key codes.
 ui.KEY = { Down = 125, Up = 126, Right = 124, Left = 123, Return = 36, Space = 49, Escape = 53, S = 1,
-    Backspace = 51 }
+    Backspace = 51, Tab = 48 }
 
 ui.TEXT = {
     MenuTitle = { "Boon of Zeus" },
@@ -39,10 +39,29 @@ ui.TEXT = {
     Hecate_0002 = { "Again." },
     Choice_Accept = { "{CF} GO TO HER" },
     Choice_Decline = { "{CN} HOLD OFF" },
+    TraitTray_Category_Traits = { "Boons" },
+    TraitTray_Category_OverflowTraits = { "Boons, Extra" },
+    TraitTray_Category_MetaUpgrades = { "Arcana" },
+    AspectA = { "Aspect of A", "Strikes are faster." },
+    TraitLevel_AspectLvl5 = { "Rank V" },
+    SpeedStat = { "Attack Speed:", "+40%" },
+    AspectFlavor = { "Swift as night." },
+    KeepsakeA = { "Moon Beam", "Grants +5 upgrades." },
+    KeepsakeSignoff = { "From {#AwardMaxFormat}Selene{#Prev}{!Icons.ObjectiveSeparatorDark}Her light." },
+    LuckNote = { "Boosted Luck", "Luck boosted." },
+    CardA = { "The Card", "Restores Life." },
+    MetaRank3 = { "{!Icons.MetaRank3_Icon}" },
+    ShrineLevel3 = { "Rank III" },
+    Earth = { "Earth" }, Water = { "Water" }, Air = { "Air" }, Fire = { "Fire" }, Aether = { "Aether" },
+    Menu_Exit = { "{CN} EXIT" },
+    Menu_NextCategory = { "{MR} NEXT" },
+    Menu_PrevCategory = { "{ML} PREVIOUS" },
 }
 
--- The game's Confirm and Cancel controls: Enter and Escape, A and B.
-ui.CONTROLS = "Confirm\t{CF}\t127\t\t50\t\nCancel\t{CN}\t0\t\t51\t"
+-- The game's Confirm and Cancel controls: Enter and Escape, A and B; and
+-- MenuLeft and MenuRight: the arrows and the bumpers.
+ui.CONTROLS = "Confirm\t{CF}\t127\t\t50\t\nCancel\t{CN}\t0\t\t51\t\n"
+    .. "MenuLeft\t{ML}\t97\t\t54\t\nMenuRight\t{MR}\t98\t\t55\t"
 
 
 function ui.setup()
@@ -113,6 +132,7 @@ function ui.setup()
             screen.ChoiceIds[#screen.ChoiceIds + 1] = id
         end
     end
+    ui.trait_tray_functions(sim)
     G.Keywords = { Echo = "Echo" }
     G.ActiveScreens = {}
     G.ActiveScreenOrder = {}
@@ -256,6 +276,139 @@ function ui.open_boon_info(sim)
     G.CreateTextBox({ Id = 402, Text = "CloseBoonInfoScreen" })
     G.ActiveScreens.BoonInfo = screen
     G.ActiveScreenOrder[#G.ActiveScreenOrder + 1] = "BoonInfo"
+    return screen
+end
+
+-- The boon tray's functions, as the game's (TraitTrayLogic.lua) work, waits
+-- left out: hovering an item fills a pin with its details, and switching
+-- tabs clears the items, lets frames pass (sim.switch_frames) and makes the
+-- new tab's. Defined before the module loads, which wraps them.
+function ui.trait_tray_functions(sim)
+    local G = sim.G
+    local next_id = 3000
+    local function id()
+        next_id = next_id + 1
+        return next_id
+    end
+    G.HUDScreen = { SlottedTraitOrder = { "Aspect", "Familiar", "Melee" } }
+    G.CurrentRun = { Hero = { Elements = { Earth = 0, Water = 2, Air = 1, Fire = 0, Aether = 0 } } }
+    G.TraitTrayIconButtonMouseOver = function(button)
+        local screen = button.Screen
+        screen.MouseOverButton = button
+        if button.PinIndex then
+            -- As PinTraitDetails does: hovering a hovered item again takes
+            -- its pin down.
+            table.remove(screen.Pins, button.PinIndex)
+            button.PinIndex = nil
+            return
+        end
+        local data, pin = button.TraitData, { Button = button, Components = {} }
+        local parts = pin.Components
+        for _, key in ipairs({ "TitleBox", "RarityBox", "DetailsBacking", "BlessingBacking", "FlavorText",
+            "StatlineBackings1Left", "StatlineBackings1Right", "StatlineBackings2Left", "StatlineBackings2Right" }) do
+            parts[key] = { Id = id() }
+            G.CreateTextBox({ Id = parts[key].Id })
+        end
+        screen.Pins[#screen.Pins + 1] = pin
+        button.PinIndex = #screen.Pins
+        G.ModifyTextBox({ Id = parts.TitleBox.Id, Text = data.Name, LuaKey = "TooltipData", LuaValue = data })
+        G.ModifyTextBox({ Id = parts.RarityBox.Id, Text = data.RarityText or " " })
+        G.ModifyTextBox({ Id = parts.DetailsBacking.Id, Text = data.Name, UseDescription = true, LuaKey = "TooltipData",
+            LuaValue = data })
+        G.ModifyTextBox({ Id = parts.FlavorText.Id, Text = data.FlavorText or data.SignoffText or " " })
+        G.DestroyTextBox({ Id = button.Id })
+        G.CreateTextBox({ Id = button.Id, Text = data.Name, UseDescription = true, Color = { 0, 0, 0, 0 } })
+        for n, stat in ipairs(data.StatLines or {}) do
+            G.ModifyTextBox({ Id = parts["StatlineBackings" .. n .. "Left"].Id, Text = stat })
+            G.ModifyTextBox({ Id = parts["StatlineBackings" .. n .. "Right"].Id, Text = stat, UseDescription = true })
+            G.CreateTextBox({ Id = button.Id, Text = stat, UseDescription = true, Color = { 0, 0, 0, 0 } })
+        end
+        for _, note in ipairs(data.Notes or {}) do
+            G.CreateTextBox({ Id = button.Id, Text = note, UseDescription = true, Color = { 0, 0, 0, 0 } })
+        end
+    end
+    local function icon(screen, data)
+        local component = { Id = id(), TraitData = data, Screen = screen,
+            OnPressedFunctionName = "PinTraitDetails", OnMouseOverFunctionName = "TraitTrayIconButtonMouseOver" }
+        screen.Icons[component.Id] = component
+    end
+    G.TraitTrayScreenShowCategory = function(screen, index)
+        for icon_id in pairs(screen.Icons) do
+            G.Destroy({ Ids = { icon_id } })
+        end
+        for _, pin in ipairs(screen.Pins) do
+            pin.Button.PinIndex = nil
+        end
+        screen.Icons, screen.Pins = {}, {}
+        for _ = 1, sim.switch_frames or 0 do
+            sim.host.tick(0.016, 0)
+        end
+        screen.ActiveCategoryIndex = index
+        for _, data in ipairs(screen.TabItems[index] or {}) do
+            icon(screen, data)
+        end
+    end
+    local function step(screen, delta)
+        local index = screen.ActiveCategoryIndex
+        repeat
+            index = (index - 1 + delta) % #screen.ItemCategories + 1
+        until not screen.ItemCategories[index].Locked
+        G.TraitTrayScreenShowCategory(screen, index)
+    end
+    G.TraitTrayScreenNextCategory = function(screen)
+        step(screen, 1)
+    end
+    G.TraitTrayScreenPrevCategory = function(screen)
+        step(screen, -1)
+    end
+end
+
+-- The boon tray on its Boons tab: an aspect and a keepsake from the HUD, a
+-- boon icon and the element panel; Boons Extra is locked, Arcana has one
+-- card. The game's MenuLeft and MenuRight presses are sim.pressed.
+function ui.open_trait_tray(sim)
+    local G = sim.G
+    local screen = {
+        Name = "TraitTrayScreen", KeepOpen = true, ActiveCategoryIndex = 1, Icons = {}, Pins = {},
+        ItemCategories = {
+            { Name = "TraitTray_Category_Traits", DisplayFunctionName = "TraitTrayShowTraits" },
+            { Name = "TraitTray_Category_OverflowTraits", DisplayFunctionName = "TraitTrayShowOverflowTraits",
+                Locked = true },
+            { Name = "TraitTray_Category_MetaUpgrades", DisplayFunctionName = "TraitTrayShowMetaUpgrades" },
+        },
+        TabItems = {
+            { { Name = "BoonA", RarityText = "Boon_Rare", FlavorText = "StrikeFlavor" } },
+            nil,
+            { { Name = "CardA", RarityText = "MetaRank3" } },
+        },
+    }
+    local function hud(key, id, data, offset)
+        local component = { Id = id, TraitData = data, Screen = screen, ActiveOffsetIndex = offset,
+            OnPressedFunctionName = "PinTraitDetails", OnMouseOverFunctionName = "TraitTrayIconButtonMouseOver" }
+        screen.Components[key] = component
+    end
+    screen.Components = {
+        CloseButton = { Id = 2001, OnPressedFunctionName = "TraitTrayScreenClose", X = 1750, Y = 1000 },
+        ScrollLeft = { Id = 2002, OnPressedFunctionName = "TraitTrayScreenPrevCategory", X = 1600, Y = 1000 },
+        ScrollRight = { Id = 2003, OnPressedFunctionName = "TraitTrayScreenNextCategory", X = 1650, Y = 1000 },
+        CategoryTraitTray_Category_Traits = { Id = 2004, OnPressedFunctionName = "TraitTrayScreenSelectCategory",
+            X = 200, Y = 100 },
+        ElementPanel = { Id = 2005 },
+    }
+    -- Keepsake before aspect in the table: the HUD's order decides.
+    hud("ActiveTraitKeepsakeA0", 2011, { Name = "KeepsakeA", Slot = "Keepsake", SignoffText = "KeepsakeSignoff",
+        Notes = { "LuckNote" } }, 0)
+    hud("ActiveTraitAspectA", 2010, { Name = "AspectA", Slot = "Aspect", RarityText = "TraitLevel_AspectLvl5",
+        StatLines = { "SpeedStat" }, FlavorText = "AspectFlavor" })
+    G.CreateTextBox({ Id = 2001, Text = "Menu_Exit" })
+    G.CreateTextBox({ Id = 2002, Text = "Menu_PrevCategory" })
+    G.CreateTextBox({ Id = 2003, Text = "Menu_NextCategory" })
+    G.CreateTextBox({ Id = 2005, Text = "ElementalTooltipHeader" })
+    G.TraitTrayScreenShowCategory(screen, 1)
+    -- The game puts its cursor on an item, which hovers it.
+    G.TraitTrayIconButtonMouseOver(screen.Components.ActiveTraitAspectA)
+    G.ActiveScreens.TraitTrayScreen = screen
+    G.ActiveScreenOrder[#G.ActiveScreenOrder + 1] = "TraitTrayScreen"
     return screen
 end
 

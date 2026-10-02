@@ -26,6 +26,12 @@
 -- each open screen's place. A screen's title is spoken when it first gets
 -- the cursor; the navigator then announces where focus landed.
 --
+-- A screen with tabs (an adapter's tab) is a fresh navigator screen for
+-- each tab shown: the tab is announced ("Arcana, tab, 3 of 4") and the
+-- cursor starts at its top, every time it is shown. The game switches
+-- tabs with its MenuLeft and MenuRight controls (the bumpers), which the
+-- mod leaves to it; Tab and Shift+Tab press those controls.
+--
 -- An adapter is a table:
 --   name     the game screen's name (its key in ActiveScreens)
 --   ready    function(screen): whether the game has finished building it
@@ -40,20 +46,24 @@
 --   load     function(host), when the module loads: wraps of the game
 --            functions it follows (optional)
 --   title    function(screen) -> Message, spoken when it opens (optional)
+--   tab      function(screen) -> the tab shown, { key, label (Message),
+--            index, count } among the tabs shown, or nil (optional)
 --   build    function(screen, builder, name) declaring its controls
 -- `screen` is the game's live screen table, looked up afresh each time.
 
 local fallback = require("mod.ui.screens.fallback")
 local game = require("mod.ui.game")
+local game_controls = require("mod.controls")
 local log = require("core.log")
 local menus = require("mod.ui.menus")
+local message = require("core.message")
 local native = require("mod.native")
 local navigator = require("core.graph.navigator")
 local presentation = require("mod.ui.presentation")
 local speech = require("mod.speech")
 
 -- The adapters, by file in mod/ui/screens.
-local ADAPTERS = { "upgrade_choice", "boon_info", "dialog" }
+local ADAPTERS = { "upgrade_choice", "boon_info", "dialog", "trait_tray" }
 
 local NOT_READY_WARNING = 3
 
@@ -63,8 +73,12 @@ local adapters = {}
 local nav = nil
 local frame = 0
 local focused_key = nil
-local open = {} -- instance key -> true for game screens seen open
-local introduced = {} -- instance key -> true once its title was spoken
+local focused_tabs = false -- whether the focused screen has tabs
+-- Navigator screens are game screen instances, or one tab of one.
+local open = {} -- navigator key -> instance key, for screens given the cursor
+local introduced = {} -- navigator key -> true once announced
+local titled = {} -- instance key -> true once its title was spoken
+local tab_shown = {} -- instance key -> navigator key of the tab last shown
 local broken = {} -- instance key -> true once its adapter failed
 local waiting = {} -- instance key -> when it was first seen not ready
 
@@ -80,22 +94,36 @@ local function adapter_for(name, screen)
     return fallback.owns(screen) and fallback or nil
 end
 
--- A navigator screen for an open game screen. It keeps the screen's name
--- and instance key, never the screen table: build and title look it up.
+local function tab_title(tab)
+    return message.join("list", tab.label, message.t("role.tab"),
+        message.t("ui.position", { index = tab.index, count = tab.count }))
+end
+
+-- A navigator screen for an open game screen, or the tab it shows. It
+-- keeps the screen's name and instance key, never the screen table: build
+-- and title look it up.
 local function game_screen(name, screen, adapter)
-    local key = game.instance_key(name, screen)
+    local instance = game.instance_key(name, screen)
+    local tab = adapter.tab and adapter.tab(screen) or nil
     local function live()
         local current = game.screen(name)
-        if current and game.instance_key(name, current) == key then
+        if current and game.instance_key(name, current) == instance then
             return current
         end
         return nil
     end
     return {
-        key = key,
-        title = function()
+        key = tab and (instance .. "#" .. tab.key) or instance,
+        instance = instance,
+        tabbed = tab ~= nil,
+        -- first: whether the screen itself is new, not only the tab.
+        title = function(first)
             local current = live()
-            return current and adapter.title and adapter.title(current) or nil
+            if not current then
+                return nil
+            end
+            local title = first and adapter.title and adapter.title(current) or nil
+            return tab and message.join("list", title, tab_title(tab)) or title
         end,
         build = function(_, b)
             local current = live()
@@ -104,7 +132,7 @@ local function game_screen(name, screen, adapter)
             end
             local ok, err = xpcall(adapter.build, debug.traceback, current, b, name)
             if not ok then
-                broken[key] = true
+                broken[instance] = true
                 log.report("screen " .. name .. " (" .. (adapter.name or "fallback") .. ")", err)
             end
         end,
@@ -166,23 +194,38 @@ local function forget_closed()
             alive[game.instance_key(name, screen)] = true
         end
     end
-    for key in pairs(open) do
-        if not alive[key] then
+    for key, instance in pairs(open) do
+        if not alive[instance] then
             open[key] = nil
             introduced[key] = nil
-            broken[key] = nil
             nav:closed(key)
         end
     end
-    for key in pairs(waiting) do
-        if not alive[key] then
-            waiting[key] = nil
+    for _, by_instance in ipairs({ titled, tab_shown, broken, waiting }) do
+        for instance in pairs(by_instance) do
+            if not alive[instance] then
+                by_instance[instance] = nil
+            end
         end
     end
 end
 
+-- Forgets the tab a screen showed before this one, so showing it again
+-- starts afresh.
+local function left_tab(screen)
+    local previous = tab_shown[screen.instance]
+    tab_shown[screen.instance] = screen.key
+    if previous and previous ~= screen.key then
+        open[previous] = nil
+        introduced[previous] = nil
+        nav:closed(previous)
+    end
+end
+
 local function speak_title(screen)
-    local ok, title = xpcall(screen.title, debug.traceback)
+    local first = not titled[screen.instance]
+    titled[screen.instance] = true
+    local ok, title = xpcall(screen.title, debug.traceback, first)
     if not ok then
         log.report("screen title " .. screen.key, title)
     elseif title then
@@ -209,7 +252,11 @@ function screens.tick()
     watch()
     local focused = find_top()
     if focused then
-        open[focused.key] = true
+        if focused.tabbed then
+            left_tab(focused)
+        end
+        open[focused.key] = focused.instance
+        focused_tabs = focused.tabbed
         if focused.key ~= focused_key and not introduced[focused.key] then
             introduced[focused.key] = true
             speak_title(focused)
@@ -218,29 +265,31 @@ function screens.tick()
         nav:attach(focused)
     elseif focused_key then
         focused_key = nil
+        focused_tabs = false
         nav:attach(nil)
     end
     nav:tick(frame)
 end
 
 -- The input categories live now, most specific first: the Lua screen's
--- keys while one has the cursor, the C++ menus' while one of those is up,
--- and none while the key mapping screen waits for a key to bind.
+-- keys while one has the cursor (with the tab keys when it has tabs), the
+-- C++ menus' while one of those is up, and none while the key mapping
+-- screen waits for a key to bind.
 function screens.categories()
     if menus.remapping() then
         return {}
     elseif focused_key then
-        return { "ui", "global" }
+        return focused_tabs and { "tabs", "ui", "global" } or { "ui", "global" }
     elseif menus.active() then
         return { "menu", "global" }
     end
     return { "global" }
 end
 
-local function action(input, id, bindings, perform, repeats)
+local function action(input, id, bindings, perform, repeats, category)
     input.register({
         id = id,
-        category = "ui",
+        category = category or "ui",
         bindings = bindings,
         repeats = repeats,
         perform = perform,
@@ -252,9 +301,12 @@ function screens.load(input, host)
     adapters = {}
     open = {}
     introduced = {}
+    titled = {}
+    tab_shown = {}
     broken = {}
     waiting = {}
     focused_key = nil
+    focused_tabs = false
     nav = navigator.new(presentation.navigator_hooks())
     -- The arrows, the game's own W, A, S and D, the d-pad and the left
     -- stick; Enter, Space and the controller's bottom face button.
@@ -272,6 +324,13 @@ function screens.load(input, host)
     action(input, "ui.back", { "Backspace" }, function()
         input.press_key("Escape")
     end)
+    -- Tab and Shift+Tab switch tabs as the game's bumpers do.
+    action(input, "ui.next_tab", { "Tab" }, function()
+        game_controls.press("MenuRight")
+    end, false, "tabs")
+    action(input, "ui.previous_tab", { "Shift+Tab" }, function()
+        game_controls.press("MenuLeft")
+    end, false, "tabs")
     input.set_categories(screens.categories)
     for _, file in ipairs(ADAPTERS) do
         local adapter = require("mod.ui.screens." .. file)
