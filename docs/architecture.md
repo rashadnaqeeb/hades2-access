@@ -56,6 +56,7 @@ There is one shared core crate plus a thin entry crate per platform, as in Voice
   - audio: an engine for positioned cues
   - dev server plumbing
 - Host the dev server socket.
+- Reload itself in the running game (from Phase 1). The native host is two libraries. The injected loader is small and permanent: it holds everything that can only be set up once or must stay at a fixed address, which is the constructor, the dyld interpose entries, the Objective-C method replacements, the virtual-table entries, and the dev server socket. Each of those forwards through a table of function pointers into the core library, which holds all the behavior and is loaded with `dlopen` from a fresh copy (a new file name each time, since dyld caches by path). A reload asks the old core to shut down (stop its threads and release its FMOD sounds), swaps the table on the main thread between frames, closes the old core, and opens the new one. The loader changes rarely; when it does, the game must be relaunched.
 
 The gate exists because calling into Lua while another engine thread is inside it corrupts the game; VoiceUnder's cloud-save crash on Hades 1 was exactly that. Calls from Lua into the bridge arrive on whichever thread runs Lua, which in normal play is the main thread.
 
@@ -217,6 +218,7 @@ The mechanism is separate from cue design, so cue ideas can be tried and discard
 
 ### Mechanism
 
+- The listener is moved onto Melinoë. The engine places it at the camera (`mListenerLocation`, read in its inlined `AudioManager::SetListenerLocation`), which can lead or lag the player, so even game sounds are panned relative to the screen's center. The engine sets it through the imported C++ method `FMOD::Studio::System::setListenerAttributes`, which dyld interposing can catch to substitute the hero's position, keeping the engine's height above the play plane. Every sound, the game's and ours, then pans relative to the player. This is a mod setting.
 - Simple positioned cues use the game's own `PlaySound` on an object id, with game events chosen from `GUIDs.txt`.
 - Cues that need control the game does not give us (continuous loops, per-frame pitch and volume, synthesized tones, our own samples, rear filtering) go through a native audio engine on the game's FMOD system, reached through the engine's AudioManager global. Its sounds must follow the game's spatial vocabulary; S10 found that a plain core channel pans and fades by different rules from the game's events. VoiceUnder's FMOD path is the starting point, including its loudness normalization and distance curves.
 - Cue systems are composable, toggleable "lenses" in the wotr-access overlay style. Each declares its scope, modes (off, while moving, continuous), and settings.
@@ -256,11 +258,12 @@ The dev server is the highest-leverage tool, so it comes up first. It lets Claud
 - `scripts/dev.sh` wraps the routes for the terminal.
 - Routes, the first three working since spike S4:
   - `/health` and `/log` answer without touching Lua.
-  - `/eval` runs a Lua chunk in the game and returns its prints and results, or the error with a traceback. Once the Lua host exists, it should run in the module environment.
+  - `/eval` runs a Lua chunk in the game and returns its prints and results, or the error with a traceback. Once the Lua host exists, it should run in the module environment, with the game's globals reachable.
+  - `/reload` reloads any part of the mod in the running game: the Lua module, locale and data, and the native core library. Nothing short of a change to the native loader needs a relaunch (user requirement, 2026-10-02).
   - `/speech?since=N` returns the speech ring.
   - `/gui` dumps the current screen's graph as it would be announced, with the focused node marked.
   - `/input` fires a mod action, or synthesizes a game key or button.
-  - `/reload` and `/module` handle hot reload and the module's identity.
+  - `/module` reports the loaded module's and native core's identity and generation.
   - `/assets` refreshes locale and data.
   - Later, `/screenshot` and memory or symbol inspection routes from VoiceUnder.
 - A run script launches the game with dev mode on and blocks until it exits, so a crash shows up as the background task ending.
@@ -311,6 +314,7 @@ Proofs of concept come in stages, each gating the phase that needs it. Their que
 
 ### Phase 1: foundation
 
+- first, the dev server hardened so Claude can work without relaunches: `/eval` running anything in the game, and `/reload` reloading the Lua module, locale and data, and the native core (the loader and core split above)
 - the native host with the bridge, speech, input, persistence, logging, and the dev server
 - the Lua host and module loader with hot reload
 - speech, `Message`, the text cleaner, locale, logger, settings tree, and input registry

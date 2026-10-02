@@ -308,4 +308,13 @@ impl Args {
         // SAFETY: a valid state inside a C function call.
         unsafe { (self.api.toboolean)(self.state, index) != 0 }
     }
+
+    /// Pushes a string as a return value; the C function then returns how
+    /// many values it pushed.
+    pub fn push_string(&self, text: &str) {
+        // SAFETY: a valid state inside a C function call; Lua copies the text.
+        unsafe {
+            (self.api.pushlstring)(self.state, text.as_ptr().cast(), text.len());
+        }
+    }
 }

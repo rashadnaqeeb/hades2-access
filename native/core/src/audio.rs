@@ -5,7 +5,8 @@
 //! system share the engine's listener, which it places each frame at
 //! (x, height, -y) above the player's world position (x, y); a sound placed
 //! at (x, 0, -y) is therefore panned and attenuated like a game sound at
-//! world (x, y). Our sounds go to the master channel group, outside the
+//! world (x, y). The listener follows the camera, which can lead or lag the
+//! player, not the player. Our sounds go to the master channel group, outside the
 //! game's Studio buses, so the game's volume settings do not apply to them.
 //!
 //! The FMOD functions are the C exports of the game's own FMOD library.
@@ -29,9 +30,19 @@ type Set3DAttributesFn = unsafe extern "C" fn(*mut c_void, *const Vector, *const
 type Set3DMinMaxDistanceFn = unsafe extern "C" fn(*mut c_void, f32, f32) -> c_int;
 type SetPausedFn = unsafe extern "C" fn(*mut c_void, c_int) -> c_int;
 
+/// Addresses of the engine globals the audio module reads.
+pub struct Globals {
+    /// The FMOD core system pointer.
+    pub system: usize,
+    /// The listener's world position, two floats: the camera's position
+    /// (`sgg::AudioManager::mListenerLocation`), not the player's.
+    pub listener: usize,
+    /// The listener's height above the play plane, a float.
+    pub listener_height: usize,
+}
+
 struct Api {
-    /// Address of the engine global holding the core system pointer.
-    system_slot: usize,
+    globals: Globals,
     create_sound: CreateSoundFn,
     play_sound: PlaySoundFn,
     set_3d_attributes: Set3DAttributesFn,
@@ -60,15 +71,14 @@ const EXINFO_SIZES: &[u32] = &[224, 232, 240, 216, 248, 256];
 const MIN_DISTANCE: f32 = 250.0;
 const MAX_DISTANCE: f32 = 4000.0;
 
-/// Resolves the FMOD exports. `system_slot` is the address of the engine
-/// global that holds the core system pointer, which is null until the engine
-/// starts its audio.
-pub fn init(system_slot: usize, resolve: impl Fn(&CStr) -> Option<*const c_void>) -> Result<(), String> {
+/// Resolves the FMOD exports. The core system pointer is null until the
+/// engine starts its audio.
+pub fn init(globals: Globals, resolve: impl Fn(&CStr) -> Option<*const c_void>) -> Result<(), String> {
     let get = |name: &CStr| resolve(name).ok_or_else(|| format!("{} not found", name.to_string_lossy()));
     // SAFETY: each export is transmuted to its documented C signature.
     let api = unsafe {
         Api {
-            system_slot,
+            globals,
             create_sound: std::mem::transmute::<*const c_void, CreateSoundFn>(get(c"FMOD_System_CreateSound")?),
             play_sound: std::mem::transmute::<*const c_void, PlaySoundFn>(get(c"FMOD_System_PlaySound")?),
             set_3d_attributes: std::mem::transmute::<*const c_void, Set3DAttributesFn>(get(
@@ -88,7 +98,7 @@ pub fn init(system_slot: usize, resolve: impl Fn(&CStr) -> Option<*const c_void>
 pub fn play_chime(x: f32, y: f32) -> Result<(), String> {
     let api = API.get().ok_or("audio not initialized")?;
     // SAFETY: the slot is an engine global holding a pointer.
-    let system = unsafe { (api.system_slot as *const *mut c_void).read() };
+    let system = unsafe { (api.globals.system as *const *mut c_void).read() };
     if system.is_null() {
         return Err("FMOD system not created yet".into());
     }
@@ -105,6 +115,16 @@ pub fn play_chime(x: f32, y: f32) -> Result<(), String> {
         check((api.set_paused)(channel, 0), "SetPaused")?;
     }
     Ok(())
+}
+
+/// The listener's world position and height, as the engine last set them.
+pub fn listener() -> Option<(f32, f32, f32)> {
+    let api = API.get()?;
+    // SAFETY: engine globals holding floats, written on the main thread.
+    unsafe {
+        let location = api.globals.listener as *const f32;
+        Some((location.read(), location.add(1).read(), (api.globals.listener_height as *const f32).read()))
+    }
 }
 
 fn chime(api: &Api, system: *mut c_void) -> Result<*mut c_void, String> {

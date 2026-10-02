@@ -19,7 +19,7 @@ const CHECK_EVERY: u64 = 60;
 static CHECKED_GENERATION: AtomicU64 = AtomicU64::new(u64::MAX);
 static NEXT_CHECK_FRAME: AtomicU64 = AtomicU64::new(0);
 
-const FUNCTIONS: &[(&CStr, lua::CFunction)] = &[(c"speak", speak), (c"stop", stop), (c"play_chime", play_chime)];
+const FUNCTIONS: &[(&CStr, lua::CFunction)] = &[(c"speak", speak), (c"stop", stop), (c"play_chime", play_chime), (c"listener", listener)];
 
 /// Called every frame from the tick, on the main thread.
 pub fn on_frame() {
@@ -78,4 +78,18 @@ unsafe extern "C" fn play_chime(state: *mut c_void) -> c_int {
         _ => log::log("audio: play_chime needs x and y"),
     }
     0
+}
+
+/// `Hades2AccessNative.listener()`: the audio listener's world x, y and
+/// height, as a string of three numbers, or nothing if unknown.
+unsafe extern "C" fn listener(state: *mut c_void) -> c_int {
+    // SAFETY: Lua calls this with its own state.
+    let Some(args) = (unsafe { lua::Args::of(state) }) else { return 0 };
+    match audio::listener() {
+        Some((x, y, height)) => {
+            args.push_string(&format!("{x} {y} {height}"));
+            1
+        }
+        None => 0,
+    }
 }

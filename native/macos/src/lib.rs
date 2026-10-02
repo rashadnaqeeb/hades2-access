@@ -64,16 +64,24 @@ fn resolve_lua() {
     }
 }
 
-/// Mach-O name of the engine global holding the FMOD core system pointer.
+/// Mach-O names of the engine's audio globals.
 const FMOD_CORE_SYSTEM: &str = "__ZN3sgg12AudioManager18mFmodCoreSystemPtrE";
+const LISTENER_LOCATION: &str = "__ZN3sgg12AudioManager17mListenerLocationE";
+/// `sgg::AudioData::Data`; the listener height is the float at offset 0x10,
+/// read there by the inlined `AudioManager::SetListenerLocation`.
+const AUDIO_DATA: &str = "__ZN3sgg9AudioData4DataE";
+const LISTENER_HEIGHT_OFFSET: usize = 0x10;
 
 fn resolve_audio() {
-    let engine = symbols::find_in_executable(&[FMOD_CORE_SYSTEM]);
-    let Some(&slot) = engine.get(FMOD_CORE_SYSTEM) else {
-        log::log("audio disabled: AudioManager::mFmodCoreSystemPtr not found");
+    let engine = symbols::find_in_executable(&[FMOD_CORE_SYSTEM, LISTENER_LOCATION, AUDIO_DATA]);
+    let (Some(&system), Some(&listener), Some(&audio_data)) =
+        (engine.get(FMOD_CORE_SYSTEM), engine.get(LISTENER_LOCATION), engine.get(AUDIO_DATA))
+    else {
+        log::log("audio disabled: AudioManager globals not found");
         return;
     };
-    match audio::init(slot, symbols::exported) {
+    let globals = audio::Globals { system, listener, listener_height: audio_data + LISTENER_HEIGHT_OFFSET };
+    match audio::init(globals, symbols::exported) {
         Ok(()) => log::log("audio: FMOD exports resolved"),
         Err(err) => log::log(&format!("audio disabled: {err}")),
     }
