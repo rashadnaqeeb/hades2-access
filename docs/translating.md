@@ -61,7 +61,7 @@ The players already know the game in their language. Wherever a mod string names
   - `value.percent`: a percentage; follow the language's convention (`"{value} %"` in French and German).
   - `menu.save_slot`, `menu.delete_slot`: the main menu's save slots and their delete buttons, by number; use the game's word for a save slot.
 - `input.json`: keyboard keys (`key.*`), mouse buttons (`mouse.*`) and controller buttons (`pad.*`). A key ending in `.macos` is used on the Mac in place of the plain one (Option for Alt, Command for the Windows key). Use the names printed on keyboards sold in that language's market (German Strg for Control, Entf for Delete). Controller button letters and symbols printed on the controller (A, B, X, Y, L1, ZR) stay as they are; translate only the descriptive ones (D-pad Left, Left Stick Press, Touchpad).
-- `icons.json`: words for small pictures inside game text. A value beginning `game:` speaks the game's own text for that id; copy it unchanged. Translate only plain words (`RightArrow`, "to", as in "level 1 to level 2").
+- `icons.json`: words for small pictures inside game text. A value beginning `game:` speaks the game's own text for that id, and a line break (`\n`) is a separator the game draws between two lines, read as a sentence break; copy both unchanged. Translate only plain words (`RightArrow`, "to", as in "level 1 to level 2").
 - `settings.json`: the mod's own commands (`keys.*`), as listed in its settings. Use the imperative or noun form the game's own control names use in that language.
 
 ## Checking

@@ -47,6 +47,11 @@ test("join skips nil and empty parts", function()
     eq(message.join("list"):resolve(), "")
 end)
 
+test("a part ending a clause is followed by a space, not a second mark", function()
+    setup()
+    eq(message.join("list", "Does A.", "One of these:", "B", "C"):resolve(), "Does A. One of these: B, C")
+end)
+
 test("concatenation joins with a space", function()
     setup()
     eq((message.raw("a") .. "b" .. message.raw("c")):resolve(), "a b c")

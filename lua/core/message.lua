@@ -143,14 +143,20 @@ end
 function Message:resolve_raw()
     local kind = self.kind
     if kind == "join" then
+        -- A part that already ends a clause ("upgrades.") is followed by
+        -- only the space between words, not a second mark.
         local texts = {}
         for _, part in ipairs(self.parts) do
             local resolved = part:resolve()
             if resolved ~= "" then
+                if #texts > 0 then
+                    local ended = text.ends_clause(texts[#texts])
+                    texts[#texts + 1] = locale.punctuation(ended and "words" or self.punctuation)
+                end
                 texts[#texts + 1] = resolved
             end
         end
-        return table.concat(texts, locale.punctuation(self.punctuation))
+        return table.concat(texts)
     end
     if kind == "game" then
         return game_lookup and game_lookup(self.key, self.options) or ""

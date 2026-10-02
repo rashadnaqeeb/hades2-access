@@ -68,7 +68,8 @@ local END_MARKS = {
     "\239\188\155", "\239\188\140", "\239\188\142", "\226\128\166",
 }
 
-local function ends_clause(before)
+-- Whether text ends in one of those marks.
+function text.ends_clause(before)
     if before:find("[.,;:!?]$") then
         return true
     end
@@ -92,7 +93,7 @@ local function break_lines(source)
         if at == 1 then
             return ""
         end
-        if ends_clause(original:sub(1, at - 1)) then
+        if text.ends_clause(original:sub(1, at - 1)) then
             return locale.punctuation("words")
         end
         return locale.punctuation("sentence")

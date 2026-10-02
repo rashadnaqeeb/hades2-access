@@ -11,7 +11,7 @@ test("a boon screen is introduced and its first boon read in full", function()
     sim.host.tick(0.016, 0)
     eq(sim.spoken, {
         "! Boon of Zeus, Thunder answers.",
-        "Divine Strike, Rare, Will replace Old Strike, 1 of 2, Your attacks deal 40 Blitz damage., Bonus damage: +30%, Sky-born.",
+        "Divine Strike, Rare, Will replace Old Strike, 1 of 2, Your attacks deal 40 Blitz damage. Bonus damage: +30%, Sky-born.",
     })
     eq(last_call(sim, "TeleportCursor").DestinationId, 10)
 end)
@@ -23,7 +23,7 @@ test("destroying one named text box keeps the rest of the button's text", functi
     sim.G.DestroyTextBox({ Id = 11, AffectText = "NeededPinBoonTooltip" })
     sim.spoken = {}
     sim.host.tick(0.016, 0)
-    eq(sim.spoken[2], "Divine Strike, Rare, 1 of 2, Your attacks deal 40 Blitz damage., Bonus damage: +30%, Sky-born.")
+    eq(sim.spoken[2], "Divine Strike, Rare, 1 of 2, Your attacks deal 40 Blitz damage. Bonus damage: +30%, Sky-born.")
 end)
 
 test("keyword definitions follow the readout after a pause, unless the cursor moves on", function()

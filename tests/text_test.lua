@@ -35,6 +35,14 @@ test("turns line breaks into sentence breaks", function()
     eq(text.clean("region: \\n {#NameHighlightFormat}The CROSSROADS"), "region: The CROSSROADS")
 end)
 
+test("an icon the resolver names as a line break is a sentence break", function()
+    eq(text.clean("From {#AwardMaxFormat}Selene{#Prev}{!Icons.ObjectiveSeparatorDark}Her light", function(kind)
+        if kind == "icon" then
+            return "\n"
+        end
+    end), "From Selene. Her light")
+end)
+
 test("removes inline images and layout codes", function()
     eq(text.clean("@GUI\\Shell\\EasyMode {#SpecialMenuSettingLightFormat}God Mode"), "God Mode")
     eq(text.clean("Name\\Column 400 Value"), "Name Value")

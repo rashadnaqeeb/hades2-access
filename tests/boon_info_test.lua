@@ -38,7 +38,7 @@ test("the boon list says which required boons are owned, from the hover the mod 
         end
     end
     sim.host.tick(0.016, 0)
-    eq(sim.spoken[#sim.spoken], "Bolt A, 1 of 4, Does A., One of the following:, Bolt B, owned, Bolt C")
+    eq(sim.spoken[#sim.spoken], "Bolt A, 1 of 4, Does A. One of the following: Bolt B, owned, Bolt C")
     press(sim, "Down")
     eq(sim.spoken[#sim.spoken], "! Bolt B, 2 of 4, Does B.")
 end)

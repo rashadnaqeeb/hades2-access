@@ -280,7 +280,7 @@ test("a dialog's message is read with its first button", function()
     focus(sim, "button", "ConfirmButton", "", "OK", "", "", "0", "d4")
     sim.time = 10.2
     ticks(sim, 1)
-    eq(sim.spoken, { "! Quit for Now?, You will return to the Main Menu., OK, button" })
+    eq(sim.spoken, { "! Quit for Now? You will return to the Main Menu. OK, button" })
 end)
 
 test("a screen reopened is new again: its text comes before its focus", function()

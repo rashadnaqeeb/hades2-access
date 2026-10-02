@@ -134,7 +134,7 @@ test("an adapter that fails is reported once and its screen read by the fallback
     end
     eq(logged_count(sim, "screen UpgradeChoice (UpgradeChoice)"), 1, table.concat(sim.logged, "\n"))
     press(sim, "Down")
-    ok(sim.spoken[#sim.spoken]:find("^! Rare, Divine Strike.*, button, 2 of 3"), "the fallback reads on: "
+    ok(sim.spoken[#sim.spoken]:find("^! Rare, Divine Strike.* button, 2 of 3"), "the fallback reads on: "
         .. sim.spoken[#sim.spoken])
 end)
 

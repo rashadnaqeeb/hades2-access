@@ -18,5 +18,7 @@
   "CurseWater": "game:Water",
   "Aether": "game:Aether",
   "CurseAether": "game:Aether",
-  "LoadingSymbol_01": "the saving symbol"
+  "LoadingSymbol_01": "the saving symbol",
+  "ObjectiveSeparator": "\n",
+  "ObjectiveSeparatorDark": "\n"
 }

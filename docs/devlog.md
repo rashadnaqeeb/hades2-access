@@ -286,3 +286,8 @@ Facts that matter to one module and are recorded in its code (how a button is pr
 
 - Game text draws pictures inline as `@` and a path (`@GUI\Icons\LoadingSymbol_01`), and the mod dropped them all, so the save slot screen's title read "progress saves whenever appears". Of the game's English text, nearly all inline images are decoration: 330 patch note bullets (`GhostPack`), dividers, logos, an icon beside the word naming it (kudos).
 - The text cleaner now asks the resolver for each image by its file name (kind `image`), looked up in the same "icons" string table as `{!Icons.X}`; unnamed ones are still dropped. Only the loading symbol is named: "the saving symbol". Confirmed by the player: "choose a save slot — progress saves whenever the saving symbol appears".
+
+### 2026-10-02: punctuation between parts
+
+- Reading the boon tray, the player heard "upgrades., From SeleneHer light": a list join put a comma after a part that already ended in a full stop, and the separator icon the game draws between a keepsake's signoff and its flavor line (`{!Icons.ObjectiveSeparatorDark}`; `ObjectiveSeparator` in control hints, "Attack{sep}Press X") was dropped, running the two lines together.
+- A join now puts only the space between words after a part that ends a clause (the text cleaner's marks, full-width ones included): "upgrades. From Selene", "One of the following: Bolt B". Both separator icons are named in the icons table as a line break, which the cleaner turns into a sentence break.
