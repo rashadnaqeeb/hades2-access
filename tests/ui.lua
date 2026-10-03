@@ -56,6 +56,21 @@ ui.TEXT = {
     Menu_Exit = { "{CN} EXIT" },
     Menu_NextCategory = { "{MR} NEXT" },
     Menu_PrevCategory = { "{ML} PREVIOUS" },
+    SpellScreenMenu_Title = { "Selene's Gift" },
+    HexA = { "Twilight Curse", "Turn foes into sheep." },
+    HexB = { "Lunar Ray", "Fire a beam." },
+    HexDuration = { "Duration:", "{$TooltipData.Duration} Sec." },
+    MoonBonus = { "Bonus Path of Stars point" },
+    TalentScreenMenu_Title = { "Path of Stars" },
+    TraitLevel_TalentLvl1 = { "Minor" },
+    TraitLevel_TalentLvl3 = { "Major" },
+    StarA = { "Quick Spell", "Charges faster." },
+    StarB = { "Long Curse", "Lasts longer." },
+    StarC = { "Big Curse", "Bigger." },
+    StarD = { "Fast Curse", "Faster." },
+    StarE = { "Keen Curse", "Sharper." },
+    StarF = { "Odd Curse", "Stranger." },
+    StarG = { "Final Curse", "Ends it." },
 }
 
 -- The game's Confirm and Cancel controls: Enter and Escape, A and B; and
@@ -133,6 +148,7 @@ function ui.setup()
         end
     end
     ui.trait_tray_functions(sim)
+    ui.talent_functions(sim)
     G.Keywords = { Echo = "Echo" }
     G.ActiveScreens = {}
     G.ActiveScreenOrder = {}
@@ -409,6 +425,165 @@ function ui.open_trait_tray(sim)
     G.TraitTrayIconButtonMouseOver(screen.Components.ActiveTraitAspectA)
     G.ActiveScreens.TraitTrayScreen = screen
     G.ActiveScreenOrder[#G.ActiveScreenOrder + 1] = "TraitTrayScreen"
+    return screen
+end
+
+-- The hex choice: two hexes drawn as CreateSpellButtons draws them, the
+-- first with the moon icon's bonus point.
+function ui.open_hexes(sim)
+    local G = sim.G
+    local data = { Duration = 4 }
+    local screen = {
+        Name = "SpellScreen",
+        KeepOpen = true,
+        Components = {
+            TitleText = { Id = 1 },
+            FlavorText = { Id = 2 },
+            PurchaseButton1 = { Id = 10, OnPressedFunctionName = "AcceptAndCloseSpellScreen", TraitName = "HexA",
+                TitleId = 12 },
+            PurchaseButtonTitle1 = { Id = 12 },
+            PurchaseButton2 = { Id = 11, OnPressedFunctionName = "AcceptAndCloseSpellScreen", TraitName = "HexB",
+                TitleId = 13 },
+            PurchaseButtonTitle2 = { Id = 13 },
+            BoonListButton = { Id = 20, OnPressedFunctionName = "AttemptOpenUpgradeChoiceBoonInfo", X = 100, Y = 900 },
+        },
+    }
+    G.ActiveScreens.SpellScreen = screen
+    G.ActiveScreenOrder[1] = "SpellScreen"
+    G.CreateTextBox({ Id = 1, Text = "SpellScreenMenu_Title" })
+    G.CreateTextBox({ Id = 12, Text = "HexA", LuaKey = "TooltipData", LuaValue = data })
+    G.CreateTextBox({ Id = 10, Text = "HexA", UseDescription = true, LuaKey = "TooltipData", LuaValue = data })
+    G.CreateTextBox({ Id = 10, Text = "HexDuration", LuaKey = "TooltipData", LuaValue = data })
+    G.CreateTextBox({ Id = 10, Text = "HexDuration", UseDescription = true, LuaKey = "TooltipData", LuaValue = data })
+    G.CreateTextBox({ Id = 10, Text = "MoonBonus", Color = { 0, 0, 0, 0 }, LuaKey = "TempTextData", LuaValue = {} })
+    G.CreateTextBox({ Id = 13, Text = "HexB", LuaKey = "TooltipData", LuaValue = {} })
+    G.CreateTextBox({ Id = 11, Text = "HexB", UseDescription = true, LuaKey = "TooltipData", LuaValue = {} })
+    G.CreateTextBox({ Id = 20, Text = "Boon_Reroll" })
+    return screen
+end
+
+-- The Path of Stars' functions, as the game's (TalentScreenLogic.lua) work,
+-- waits and pictures left out: hovering a star shows its details, pressing
+-- one spends a point and, with points left, redraws the tree.
+function ui.talent_functions(sim)
+    local G = sim.G
+    local function components(screen, star)
+        return screen.Components["TalentObject" .. star]
+    end
+    -- As UpdateTalentButtons marks the stars that can be chosen.
+    sim.update_talents = function(screen)
+        for i, tier in ipairs(G.CurrentRun.Hero.SlottedSpell.Talents) do
+            for s, talent in pairs(tier) do
+                local object = components(screen, i .. "_" .. s)
+                local valid = talent.LinkFrom == nil
+                for _, from in ipairs(talent.LinkFrom or {}) do
+                    local before = G.CurrentRun.Hero.SlottedSpell.Talents[i - 1][from]
+                    valid = valid or before.Invested or before.QueuedInvested
+                end
+                if not valid and talent.Bidirectional then
+                    for _, to in ipairs(talent.LinkTo or {}) do
+                        local after = G.CurrentRun.Hero.SlottedSpell.Talents[i + 1][to]
+                        valid = valid or (after and (after.Invested or after.QueuedInvested))
+                    end
+                end
+                object.Valid = object.Valid or (valid and not talent.Invested and not talent.QueuedInvested)
+            end
+        end
+    end
+    G.MouseOverTalentButton = function(button)
+        local screen, data = button.Screen, button.Data
+        local parts = screen.Components
+        local trait = { Name = data.Name, Rarity = data.Rarity }
+        G.ModifyTextBox({ Id = parts.TitleBox.Id, Text = data.Name, LuaKey = "TooltipData", LuaValue = trait })
+        G.ModifyTextBox({ Id = parts.RarityBox.Id, Text = data.RarityText or " " })
+        G.ModifyTextBox({ Id = parts.DetailsBacking.Id, Text = data.Name, UseDescription = true, LuaKey = "TooltipData",
+            LuaValue = trait })
+        local shown = data.StatLine ~= nil and 1 or 0
+        G.SetAlpha({ Id = parts.StatLineLeft.Id, Fraction = shown })
+        G.SetAlpha({ Id = parts.StatLineRight.Id, Fraction = shown })
+        G.SetAlpha({ Id = parts.StatLineLeft2.Id, Fraction = 0 })
+        G.SetAlpha({ Id = parts.StatLineRight2.Id, Fraction = 0 })
+        if data.StatLine then
+            G.ModifyTextBox({ Id = parts.StatLineLeft.Id, Text = data.StatLine, LuaKey = "TooltipData", LuaValue = trait })
+            G.ModifyTextBox({ Id = parts.StatLineRight.Id, Text = data.StatLine, UseDescription = true,
+                LuaKey = "TooltipData", LuaValue = trait })
+        end
+    end
+    G.OnTalentPressed = function(screen, button)
+        local talent = button.Data
+        if talent.Invested or talent.QueuedInvested or not button.Valid then
+            sim.calls[#sim.calls + 1] = { name = "invalid talent", args = button }
+            return
+        end
+        talent.QueuedInvested = true
+        if G.CurrentRun.NumTalentPoints > 0 then
+            G.CurrentRun.NumTalentPoints = G.CurrentRun.NumTalentPoints - 1
+            sim.update_talents(screen)
+        else
+            sim.calls[#sim.calls + 1] = { name = "talents closing", args = button }
+        end
+    end
+end
+
+-- A Path of Stars, two points to spend, its four tiers (rows are sparse,
+-- as the game's are):
+--   tier 1: A (learned, leads to C), B (leads to E)
+--   tier 2: C (leads to D and F), E (leads to F)
+--   tier 3: D (leads nowhere), F (reached from C or E, leads to G)
+--   tier 4: G
+function ui.open_talents(sim, read_only)
+    local G = sim.G
+    local tree = {
+        { [2] = { Name = "StarA", LinkTo = { 2 }, Invested = true }, [4] = { Name = "StarB", LinkTo = { 4 } } },
+        { [2] = { Name = "StarC", LinkTo = { 1, 3 }, RarityText = "TraitLevel_TalentLvl3", StatLine = "SpeedStat" },
+            [4] = { Name = "StarE", LinkTo = { 3 } } },
+        { [1] = { Name = "StarD" }, [3] = { Name = "StarF", LinkTo = { 3 } } },
+        { [3] = { Name = "StarG" } },
+        Name = "Test",
+    }
+    -- As CreateTalentTree adds the back links.
+    for depth, tier in ipairs(tree) do
+        for s, node in pairs(tier) do
+            for _, to in ipairs(node.LinkTo or {}) do
+                local target = tree[depth + 1] and tree[depth + 1][to]
+                if target then
+                    target.LinkFrom = target.LinkFrom or {}
+                    table.insert(target.LinkFrom, s)
+                end
+            end
+        end
+    end
+    G.CurrentRun.Hero.SlottedSpell = { Name = "Polymorph", Talents = tree }
+    G.CurrentRun.NumTalentPoints = 1
+    local screen = { Name = "TalentScreen", KeepOpen = true, ReadOnly = read_only, Components = {} }
+    local next_id = 4000
+    local function part(key)
+        next_id = next_id + 1
+        screen.Components[key] = { Id = next_id }
+        G.CreateTextBox({ Id = next_id, Text = " " })
+        return next_id
+    end
+    for _, key in ipairs({ "TitleBox", "RarityBox", "DetailsBacking", "StatLineLeft", "StatLineRight", "StatLineLeft2",
+        "StatLineRight2", "TitleText", "FlavorText", "SpellText", "SpellDescription" }) do
+        part(key)
+    end
+    G.ModifyTextBox({ Id = screen.Components.TitleText.Id, Text = "TalentScreenMenu_Title" })
+    G.ModifyTextBox({ Id = screen.Components.SpellText.Id, Text = "HexA", LuaKey = "TooltipData", LuaValue = {} })
+    G.ModifyTextBox({ Id = screen.Components.SpellDescription.Id, Text = "HexA", UseDescription = true,
+        LuaKey = "TooltipData", LuaValue = {} })
+    for i, tier in ipairs(tree) do
+        for s, talent in pairs(tier) do
+            next_id = next_id + 1
+            screen.Components["TalentObject" .. i .. "_" .. s] = {
+                Id = next_id, Data = talent, Screen = screen, TalentColumn = i, TalentRow = s,
+                OnPressedFunctionName = not read_only and "OnTalentPressed" or nil,
+                OnMouseOverFunctionName = "MouseOverTalentButton",
+            }
+        end
+    end
+    sim.update_talents(screen)
+    G.ActiveScreens.TalentScreen = screen
+    G.ActiveScreenOrder[#G.ActiveScreenOrder + 1] = "TalentScreen"
     return screen
 end
 

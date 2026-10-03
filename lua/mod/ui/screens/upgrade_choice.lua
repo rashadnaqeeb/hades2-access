@@ -31,17 +31,23 @@ function adapter.title(screen)
     return message.join("list", text_of(screen, "TitleText"), text_of(screen, "FlavorText"))
 end
 
+-- The silent tooltips are short and matter to the choice (what it
+-- replaces, a bonus it brings), so they are spoken with it rather than
+-- kept apart.
+function adapter.notes_as_state(item)
+    if #item.notes > 0 then
+        item.state = message.join("list", table.unpack(item.notes))
+    end
+    item.notes = nil
+    return item
+end
+
 local function boon_item(screen, button)
     local item = trait.item(textboxes.boxes(button.Id), {
         data = button.Data,
         source = type(screen.Source) == "table" and screen.Source.Name or nil,
     })
-    -- The silent tooltips are short and matter to the choice (what it
-    -- replaces), so they are spoken with the boon rather than kept apart.
-    if #item.notes > 0 then
-        item.state = message.join("list", table.unpack(item.notes))
-    end
-    item.notes = nil
+    adapter.notes_as_state(item)
     local blocked = screen.BlockedIndexes
     for _, index in ipairs(type(blocked) == "table" and blocked or {}) do
         if index == button.Index then
@@ -52,7 +58,7 @@ local function boon_item(screen, button)
     return item
 end
 
-local function boon_buttons(screen)
+local function choice_buttons(screen)
     local buttons = {}
     for i = 1, MAX_OPTIONS do
         local key = "PurchaseButton" .. i
@@ -64,13 +70,16 @@ local function boon_buttons(screen)
     return buttons
 end
 
-function adapter.build(screen, b, name)
-    local boons, is_boon = {}, {}
-    for _, entry in ipairs(boon_buttons(screen)) do
-        is_boon[entry.key] = true
-        boons[#boons + 1] = {
+-- The offered choices as a list, read by item_of(screen, button), with the
+-- screen's other buttons a list to their right. Shared with the hex choice
+-- (mod.ui.screens.spell_screen), which draws its buttons the same way.
+function adapter.choices(screen, b, name, item_of)
+    local choices, is_choice = {}, {}
+    for _, entry in ipairs(choice_buttons(screen)) do
+        is_choice[entry.key] = true
+        choices[#choices + 1] = {
             key = entry.key,
-            control = info.control(boon_item(screen, entry.button), game.bind(name, entry.key, { land_group = "boons" })),
+            control = info.control(item_of(screen, entry.button), game.bind(name, entry.key, { land_group = "boons" })),
         }
     end
     -- Rarify acts on the boon the game's cursor is on, so landing on these
@@ -78,10 +87,14 @@ function adapter.build(screen, b, name)
     local buttons = fallback.buttons(screen, name, {
         hover = false,
         skip = function(key)
-            return is_boon[key]
+            return is_choice[key]
         end,
     })
-    b:columns("choice", { boons, buttons })
+    b:columns("choice", { choices, buttons })
+end
+
+function adapter.build(screen, b, name)
+    adapter.choices(screen, b, name, boon_item)
 end
 
 return adapter

@@ -109,6 +109,7 @@ History, spike results, the framework plan and the reasons behind decisions are 
 - Never ship content derived from Supergiant's files; generate it on the player's machine.
 - Isolate errors at every entry point with `xpcall` and a logged traceback.
 - Lua looks native functions up in `Hades2AccessNative` at each call (`mod/native.lua`); a reloaded core replaces the table.
+- Mod strings are as short as they can be while staying clear: "1 point left", not "1 point to spend"; no filler words.
 - Compose speech with `core.message` (join, variables); call `resolve()` only where text is spoken or logged.
 - Join speech with a punctuation name (`message.join("list", ...)` or `"words"`), never a literal separator: each language's `punctuation.json` says how it joins (Chinese lists with "，" and puts no space between words). A count in a mod string is a plural template, `{n} {n|boon|boons}`, with the forms `core.plural` gives each language.
 - In Lua patterns over text, never use `%s`, `%a`, `%w`, `%c`, `%p`, `%u` or `%l`: they depend on the C locale, and `%s` matched byte 0xA0 inside UTF-8 letters on macOS. Use explicit byte classes.

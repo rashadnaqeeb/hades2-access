@@ -244,6 +244,17 @@ function textboxes.boxes(id)
     return id and S.records[id] or {}
 end
 
+-- The text a component shows, as its last box, or nil when it is faded,
+-- silent or blank (info panels blank an unused slot with " ").
+function textboxes.shown(id)
+    local boxes = textboxes.boxes(id)
+    local box = boxes[#boxes]
+    if box and not box.faded and not box.hidden and type(box.text) == "string" and box.text:find("[^ ]") then
+        return box
+    end
+    return nil
+end
+
 -- A box's text as a Message. A box given RawText (written-out text, such as
 -- a dialogue line with no text entry) and no text id reads as written.
 function textboxes.message(box)

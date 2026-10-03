@@ -21,5 +21,11 @@
   "menu.save_slot": "Slot {number}",
   "menu.delete_slot": "Delete slot {number}",
   "dialog.line": "{speaker}: {text}",
-  "menu.slot_setting": "{name}: {value}"
+  "menu.slot_setting": "{name}: {value}",
+  "talent.coordinate": "{x} {y}",
+  "talent.leads_to": "leads to {stars}",
+  "talent.learned": "learned",
+  "talent.chosen": "chosen",
+  "talent.available": "available",
+  "talent.points": "{n} {n|point|points} left"
 }

@@ -63,7 +63,7 @@ local presentation = require("mod.ui.presentation")
 local speech = require("mod.speech")
 
 -- The adapters, by file in mod/ui/screens.
-local ADAPTERS = { "upgrade_choice", "boon_info", "dialog", "trait_tray" }
+local ADAPTERS = { "upgrade_choice", "boon_info", "dialog", "trait_tray", "spell_screen", "talent_screen" }
 
 local NOT_READY_WARNING = 3
 

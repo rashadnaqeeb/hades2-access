@@ -131,15 +131,7 @@ end
 
 -- The text a pin's component shows, as its last box, or nil.
 local function shown_box(component)
-    if type(component) ~= "table" or not component.Id then
-        return nil
-    end
-    local boxes = textboxes.boxes(component.Id)
-    local box = boxes[#boxes]
-    if box and not box.faded and not box.hidden and type(box.text) == "string" and box.text:find("[^ ]") then
-        return box
-    end
-    return nil
+    return type(component) == "table" and textboxes.shown(component.Id) or nil
 end
 
 local function shown(component)
