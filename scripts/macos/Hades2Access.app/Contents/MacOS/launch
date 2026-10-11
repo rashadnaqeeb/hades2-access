@@ -4,7 +4,7 @@
 # Steam on macOS does not accept "NAME=value %command%" launch options: it runs
 # the first word as the program. So the Steam launch option is this app
 # followed by %command%:
-#   /Users/<you>/Documents/hades2/scripts/macos/Hades2Access.app %command%
+#   /Users/<you>/Documents/access-mods/hades2/scripts/macos/Hades2Access.app %command%
 # Steam then passes the game's .app path and its arguments to us. We add our
 # dylib to DYLD_INSERT_LIBRARIES (keeping anything Steam already put there)
 # and exec the real game binary, so the process Steam tracks becomes the game.
