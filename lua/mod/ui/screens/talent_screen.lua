@@ -28,13 +28,14 @@
 -- 1: its name, description and the points left.
 --
 -- Arrows move in a grid: up and down within a tier; right to the first
--- star the current one leads to (for one leading nowhere, the same place
--- in the next tier, or its last star); left to the same place in the tier
--- before, or its last star.
+-- star the current one leads to (presentation.star_links; for one leading
+-- nowhere, or with it off, the same place in the next tier, or its last
+-- star); left to the same place in the tier before, or its last star.
 
 local game = require("mod.ui.game")
 local info = require("mod.ui.info")
 local message = require("core.message")
+local presentation = require("mod.ui.presentation")
 local textboxes = require("mod.textboxes")
 
 local adapter = { name = "TalentScreen" }
@@ -271,6 +272,7 @@ local function connect_list(b, keys)
 end
 
 local function build_grid(b, name, read_only, tree, tiers, by_id, start)
+    local links = presentation.star_links()
     local key = function(star)
         return "star:" .. star.id
     end
@@ -288,7 +290,7 @@ local function build_grid(b, name, read_only, tree, tiers, by_id, start)
             elseif before and #before > 0 then
                 b:connect(key(star), "left", key(before[math.min(y, #before)]))
             end
-            local next_star = leads_to(tree, by_id, star)[1]
+            local next_star = links and leads_to(tree, by_id, star)[1] or nil
             if not next_star and after and #after > 0 then
                 next_star = after[math.min(y, #after)]
             end

@@ -29,7 +29,7 @@ test("a star reads its rarity, links both ways and stat lines", function()
     eq(last_call(sim, "TeleportCursor").DestinationId, sim.G.ActiveScreens.TalentScreen.Components.TalentObject2_2.Id)
 end)
 
-test("in the grid, right follows a star's first link, and left keeps the place in the tier", function()
+test("right follows a star's first link, and left keeps the place in the tier", function()
     local sim = setup()
     ui.open_talents(sim)
     sim.host.tick(0.016, 0)

@@ -1,10 +1,13 @@
--- How the UI speaks, in one place: the announcer's wording (positions,
--- expansion) and the navigator's hooks (speech, the clock, the tooltip
--- delay, error reports).
+-- How the UI speaks and moves, in one place: the announcer's wording
+-- (positions, expansion), the navigator's hooks (speech, the clock, the
+-- tooltip delay, error reports) and how screens lay out their controls.
 --
--- The player's settings for these belong here when they come: whether to
--- speak roles and positions (the announcer's filter hook), and whether and
--- after how long to speak tooltips (tooltip_delay returning nil for never).
+-- The player's settings for these belong here when they come:
+-- - whether to speak roles and positions (the announcer's filter hook);
+-- - whether and after how long to speak tooltips (tooltip_delay returning
+--   nil for never);
+-- - whether right on the Path of Stars follows a star's first link, or
+--   keeps the place in the next tier as left does (star_links).
 -- Each is read when used, so a changed setting applies at once.
 
 local announcer = require("core.graph.announcer")
@@ -18,6 +21,10 @@ local presentation = {}
 -- Seconds between a readout and its keyword definitions.
 local TOOLTIP_DELAY = 3
 
+-- Whether right on the Path of Stars goes to the first star the current one
+-- leads to.
+local STAR_LINKS = true
+
 function presentation.load()
     announcer.configure({
         position = function(index, count)
@@ -28,6 +35,11 @@ function presentation.load()
         end,
         report = log.report,
     })
+end
+
+-- Whether right on the Path of Stars follows a star's first link.
+function presentation.star_links()
+    return STAR_LINKS
 end
 
 -- The hooks for a core.graph.navigator.
