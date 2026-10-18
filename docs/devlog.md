@@ -321,3 +321,18 @@ Facts that matter to one module and are recorded in its code (how a button is pr
 ### 2026-10-18: world navigation before the remaining screens
 
 Decision (player): world navigation (the plan's phase 3: world model, taxonomy, scanner, teleport, directions) comes next, ahead of the rest of phase 2's screens, so the player can walk a run and reach each screen in play instead of having it opened through the dev server. The remaining screens (the inventory, which was passed over, then Charon's shop and wells onward) follow in the order the player meets them. Audio and combat (the plan's phases 4 and 5) come last: the player has finished the game without them using God Mode, so they turn play from button mashing into skill rather than make it possible. The mod's settings screen stays at the end of phase 2.
+
+### 2026-10-18: the teleport list, designed
+
+Decision (player), designed by the player rather than taken from another mod. D-pad down (the game binds only menu and movement down to it; Codex is up, Boon Info left, Inventory right, in the player's controls file) or M opens a list of what is in the room, as columns left to right; T is the game's Salute (`SpecialInteract`). Both to confirm against the live bindings (`native.controls()`) before use. Choosing an item teleports beside it, with no wait after the press. Moving left or right speaks the column's heading, then the item; a heading is never a stop, and empty columns are skipped. Columns, in order:
+
+1. Interactables: fountains, Ephyra's curing pools (Polyphemus's Vow of Rivals fight), Olympus's god statues, ritual circles (`CapturePointSwitch`), Revenant eggs, the Withered Bough and Ephyra's overlook, the story objects after the Tartarus boss, flavor-only objects (benches, statues to admire, hot springs, Charon's crow); at the Crossroads the altar, keepsake rack, Pitch-Black Stone, Oath, cauldron, mailbox, Fated List, garden plots, Fountain of the Dead, aquarium, sculptures, portrait, Star Jar, Dream Certificate.
+2. Rewards: everything conceivably a reward: loot (`LootObjects`), consumables and resource drops, gathering points, Crossroads litter, urns only when they hold gold (`HighValueBreakableIds`; ordinary urns never drop money) and Arachne's cocoons, the challenge objects (Infernal Trove, Unseen Sigil, Moon Monument, the Fear reward stand), the Fields' sealed cages.
+3. Services: Charon's well, the Pool of Purging, the Shrine of Hermes, Charon's wares on the floor, his contract.
+4. NPCs: every character, including the shades with a salute (the Broker, the Record Keeper, the run history keeper, the bard, the Taverna shades, the bartender, the die-hard fan, the eavesdropping groups), Hecuba, Frinos, familiars met in runs before they are owned, and lore points (the narrator is another NPC).
+5. Exits: every door and Chaos gate, the Rift's ship wheels, Tartarus's chamber mover, the Crossroads' run doors and the passage between its areas.
+6. Cosmetics (the Crossroads): each Dora, labelled with the area her shop covers there (`ScreenData.CosmeticsShop.ItemCategories`: Melinoë's tent, the main grounds, the Taverna, the training grounds).
+7. Weapons (the Crossroads' weapon stands, `MapState.WeaponKits`).
+8. Familiars (`MapState.FamiliarKits` and the familiars themselves).
+
+Enemies are not listed. Things the player can salute but not use are listed where they belong; T acts on them once beside them.
