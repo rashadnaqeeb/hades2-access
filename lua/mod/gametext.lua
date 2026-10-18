@@ -87,6 +87,13 @@ function gametext.load()
     })
 end
 
+-- Whether the game has a name for a text id, for choosing among ids that
+-- might name a thing (its own name, its genus).
+function gametext.has(id)
+    local name = entry(id)
+    return name ~= nil and name ~= ""
+end
+
 -- The keyword ids a text refers to (options as for message.game), in the
 -- order they appear.
 function gametext.keywords(id, options)

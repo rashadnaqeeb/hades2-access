@@ -1,0 +1,584 @@
+-- What is in the room, for the teleport list: each thing the player can go
+-- to, sorted into the list's columns.
+--
+-- Read live from the game's tables each time; only object ids are kept.
+-- Each thing is { id, name, state }: id the object to stand beside, name
+-- and state Messages (state optional). The columns, in order:
+-- - interactables: whatever the player can use that no other column takes
+--   (fountains, statues, the Crossroads' stations, flavor objects);
+-- - rewards: loot, consumables and drops, gathering points, the challenge
+--   objects, the Fields' sealed cages, and urns that hold gold;
+-- - npcs: characters and shades, lore points, and one entry for the
+--   nearest Dora;
+-- - services: Charon's well and wares, the Pool of Purging, the Shrine of
+--   Hermes, and the Crossroads' cauldron, Broker and bartender (the last
+--   two also under npcs);
+-- - cosmetics: each Dora, by the area her shop covers;
+-- - garden: the plots, numbered in the game's order;
+-- - weapons and familiars: the Crossroads' stands;
+-- - exits: doors, Chaos gates, the Rift's ship wheels and Tartarus's
+--   chamber mover, the Crossroads' run doors and passages.
+-- Enemies are never listed. Each column keeps one order the player can
+-- learn, not the distance: by rank (what matters more comes first, junk
+-- last), then by object id. The garden is in the game's plot order.
+--
+-- A thing is named by the game's text for its internal name (or genus);
+-- else, for Skelly's trophies, by the banner the game shows when each is
+-- erected; else, for an object a cosmetic places, by the cosmetic's name
+-- (the game's catalog wording, "Bust, Hypnos"); else by a game entry that
+-- names it elsewhere (GAME_NAMES); else by the mod's own name for it (the
+-- world table's "name.<key>"), keyed by its internal name or, for one with
+-- none, its prompt (UseText). A thing still unnamed is spoken by its
+-- internal name and logged once, to be named.
+
+local gametext = require("mod.gametext")
+local locale = require("core.locale")
+local log = require("core.log")
+local message = require("core.message")
+
+local things = {}
+
+things.COLUMNS = { "interactables", "rewards", "npcs", "services", "cosmetics", "garden", "weapons", "familiars",
+    "exits" }
+
+local function global(name)
+    return rawget(_G, name)
+end
+
+local function call(name, args)
+    local fn = global(name)
+    if fn == nil then
+        return nil
+    end
+    local ok, result = pcall(fn, args)
+    return ok and result or nil
+end
+
+local function useable(id)
+    return id ~= nil and call("IsUseable", { Id = id }) == true
+end
+
+local function t(key, vars)
+    return message.localized("world", key, vars)
+end
+
+-- The game's name for the first of these ids it has text for, else the
+-- first id as written (logged, to be named).
+local function game_name(...)
+    local first = nil
+    for i = 1, select("#", ...) do
+        local id = select(i, ...)
+        if type(id) == "string" and id ~= "" then
+            first = first or id
+            if gametext.has(id) then
+                return message.game(id)
+            end
+        end
+    end
+    log.warn_once("unnamed:" .. tostring(first), "world: no game text names %s", tostring(first))
+    return message.raw(tostring(first or "?"))
+end
+
+-- Game entries that name a thing the game itself names no other way, by
+-- its internal name or prompt: the shades by their keyword tooltips, the
+-- stations by their screens' titles.
+local GAME_NAMES = {
+    UseMetaUpgradeWorldObject = "CardTable", -- the Altar of Ashes
+    Market = "Broker",
+    GameStatsScreen = "Statistican",
+    RunHistoryScreen = "Historian",
+    BartenderShade01 = "Bartender",
+    MusicPlayerScreen = "MusicPlayer",
+    QuestLog = "QuestLogScreen_Title",
+    GhostAdmin = "GhostAdminScreen_Title",
+}
+
+-- Skelly's trophies for clearing with Fear, by object id: the banner
+-- naming each as it is erected.
+local TROPHIES = {
+    [589801] = "SkellyStatue_Unlocked_Subtitle_01",
+    [589804] = "SkellyStatue_Unlocked_Subtitle_02",
+    [589803] = "SkellyStatue_Unlocked_Subtitle_03",
+}
+
+-- The cosmetic that places an object: of those listing it, the one
+-- placing the fewest objects (a terrain set lists many).
+local function cosmetic_of(id)
+    local data = global("WorldUpgradeData")
+    local best, best_count = nil, math.huge
+    for name, item in pairs(type(data) == "table" and data or {}) do
+        local ids = type(item) == "table" and item.ActivateIds or nil
+        if type(ids) == "table" and #ids < best_count then
+            for _, placed in ipairs(ids) do
+                if placed == id then
+                    best, best_count = name, #ids
+                    break
+                end
+            end
+        end
+    end
+    return best
+end
+
+local function name_of(object)
+    local trophy = TROPHIES[object.ObjectId]
+    if trophy and gametext.has(trophy) then
+        return message.game(trophy)
+    end
+    -- Either of each pair may be missing, so not ipairs.
+    local ids = { object.Name, object.GenusName }
+    for i = 1, 2 do
+        local id = ids[i]
+        if type(id) == "string" and gametext.has(id) then
+            return message.game(id)
+        end
+    end
+    local cosmetic = object.ObjectId and cosmetic_of(object.ObjectId)
+    if cosmetic and gametext.has(cosmetic) then
+        return message.game(cosmetic)
+    end
+    local keys = { object.Name, object.UseText }
+    for i = 1, 2 do
+        local key = keys[i]
+        if type(key) == "string" then
+            if GAME_NAMES[key] and gametext.has(GAME_NAMES[key]) then
+                return message.game(GAME_NAMES[key])
+            elseif locale.find("world", "name." .. key) then
+                return t("name." .. key)
+            end
+        end
+    end
+    return game_name(object.Name, object.GenusName)
+end
+
+-- Rewards ----------------------------------------------------------------------------
+
+local function reward_name(reward, loot, encounter)
+    if reward == "Boon" and loot then
+        return game_name(loot)
+    elseif reward == "Devotion" and type(encounter) == "table" and encounter.LootAName then
+        return t("reward.devotion", { a = game_name(encounter.LootAName), b = game_name(encounter.LootBName) })
+    elseif reward == "Shop" then
+        return t("reward.shop")
+    elseif reward == nil or reward == "Story" then
+        return t("reward.story")
+    end
+    return game_name(reward)
+end
+
+-- Exits ------------------------------------------------------------------------------
+
+local SUB_ICONS = {
+    RoomRewardSubIcon_Boss = "exit.boss",
+    RoomRewardSubIcon_Miniboss = "exit.miniboss",
+}
+
+local function hidden_reward(door)
+    local room = door.Room
+    if door.HideRewardPreview or room.HideRewardPreview then
+        return true
+    end
+    local has_trait = global("HeroHasTrait")
+    local ok, hidden = pcall(function()
+        return has_trait and has_trait("HiddenRoomReward")
+    end)
+    return ok and hidden == true
+end
+
+local function door_name(door)
+    if door.Name == "SecretDoor" then
+        return game_name("HealthGate")
+    end
+    local room = door.Room
+    if type(room) ~= "table" then
+        return t("exit.door")
+    end
+    if hidden_reward(door) then
+        return t("reward.unknown")
+    end
+    local name
+    if type(room.CageRewards) == "table" and #room.CageRewards > 0 then
+        local names = {}
+        for _, cage in ipairs(room.CageRewards) do
+            names[#names + 1] = reward_name(cage.RewardType, cage.ForceLootName)
+        end
+        name = message.join("list", table.unpack(names))
+    else
+        name = reward_name(room.ChosenRewardType, room.ForceLootName, room.Encounter)
+    end
+    local sub = SUB_ICONS[room.RewardPreviewIcon]
+    return message.join("list", name, sub and t(sub) or nil)
+end
+
+-- The Crossroads' doors out of the house and between its areas.
+local START_BIOMES = { F = "exit.underworld", N = "exit.surface" }
+local AREAS = { Hub_Main = "exit.main_grounds", Hub_PreRun = "exit.training_grounds" }
+
+local function hub_exit_name(object)
+    local fn = object.OnUsedFunctionName
+    local args = type(object.OnUsedFunctionArgs) == "table" and object.OnUsedFunctionArgs or {}
+    if fn == "UseEscapeDoor" then
+        return t(START_BIOMES[args.StartingBiome] or "exit.door")
+    elseif fn == "UseDreamRunDoor" then
+        return t("exit.dream")
+    elseif fn == "DeathAreaSwitchRoom" then
+        return t(AREAS[args.Name] or "exit.door")
+    end
+    return nil
+end
+
+local EXIT_FUNCTIONS = { UseEscapeDoor = true, UseDreamRunDoor = true, DeathAreaSwitchRoom = true,
+    LeaveRoomWithNoDoor = true }
+-- At the Crossroads: the run doors, the Dream, then the passages.
+local EXIT_RANKS = { UseEscapeDoor = 1, UseDreamRunDoor = 2, DeathAreaSwitchRoom = 3 }
+local EXIT_NAMES = { TartarusChamberMover = true, ShipsSteeringWheel = true, ShipsSteeringWheelLeft = true,
+    ShipsSteeringWheelRight = true, CWDoor01 = true, PalaceForcefield = true, QStoryExit = true }
+
+-- Sorting obstacles --------------------------------------------------------------------
+
+local HARVEST = { HarvestPoint = true, PickaxePoint = true, ShovelPoint = true, ExorcismPoint = true,
+    FishingPoint = true }
+local REWARD_NAMES = { FieldsRewardCage = true }
+-- The Crossroads' services by obstacle name; those also under npcs.
+local HUB_SERVICES = { GhostAdmin = true, Market = true, BartenderShade01 = true }
+local SERVICE_NPCS = { Market = true, BartenderShade01 = true }
+-- Obstacles with a salute that are not characters.
+local NOT_NPCS = { Shrine = true, CrossroadsFountainWall01 = true }
+local DORA = "NPC_Dora_01"
+
+local function consumable(object)
+    local data = global("ConsumableData")
+    return type(data) == "table" and object.Name ~= nil and data[object.Name] or nil
+end
+
+-- Ranks: what matters more comes first in its column, junk last. Fixed,
+-- never depending on the player's state (health), so the order can be
+-- learned.
+
+-- Interactables: what combat needs, the health fountain, the magick
+-- fountain, the rest, story objects, then flavor (objects whose use only
+-- plays a line from Melinoë).
+local COMBAT = { PoisonCure = true, CapturePointSwitch = true, RespawnEgg = true }
+local STORY = { DreamBed01 = true, NightMirror01 = true, HadesSpear01 = true, FamilyRescue = true }
+local FLAVOR_FUNCTIONS = { UseLockedSystemObjectPresentation = true, SkellyStatueAdmire = true,
+    UseZagreusStatue = true }
+local FLAVOR_PROMPTS = { UseChair = true }
+
+local function interactable_rank(object)
+    local name, fn = object.Name or "", object.OnUsedFunctionName
+    if COMBAT[name] or name:match("^StatueTrap_") then
+        return 1
+    elseif name:match("^HealthFountain") then
+        return 2
+    elseif name == "ManaFountain" then
+        return 3
+    elseif STORY[name] then
+        return 5
+    elseif FLAVOR_FUNCTIONS[fn] or FLAVOR_PROMPTS[object.UseText] then
+        return 6
+    end
+    return 4
+end
+
+-- Rewards: healing, the reward the room requires before its exits open,
+-- loot (boons, Poms, the Hammer), other drops, challenges, gathering, then
+-- urns and litter.
+local REWARD_RANK = { healing = 1, required = 2, loot = 3, drop = 4, challenge = 5, gathering = 6, junk = 7 }
+
+local function drop_rank(object, required)
+    local data = consumable(object)
+    if data and (data.HealFixed or data.HealFraction) then
+        return REWARD_RANK.healing
+    elseif required then
+        return REWARD_RANK.required
+    elseif object.Name == "TrashPointsDrop" then
+        return REWARD_RANK.junk
+    end
+    return REWARD_RANK.drop
+end
+
+-- The index of a value in one of the game's ordered lists, for columns in
+-- the game's own order (weapons, familiars).
+local function game_order(list_name, value)
+    local sets = list_name == "weapons" and global("WeaponSets") or nil
+    local list = sets and sets.HeroPrimaryWeapons or global("FamiliarOrderData")
+    for index, entry in ipairs(type(list) == "table" and list or {}) do
+        if entry == value then
+            return index
+        end
+    end
+    return math.huge
+end
+
+-- Gathering ----------------------------------------------------------------------------
+
+local function room()
+    local run = global("CurrentRun")
+    return type(run) == "table" and type(run.CurrentRoom) == "table" and run.CurrentRoom or nil
+end
+
+local function map_state()
+    local state = global("MapState")
+    return type(state) == "table" and state or {}
+end
+
+local function object_id(object)
+    return type(object) == "table" and object.ObjectId or nil
+end
+
+local function weapon_state(kit)
+    local run = global("CurrentRun")
+    local hero = type(run) == "table" and run.Hero or nil
+    local equipped = type(hero) == "table" and type(hero.Weapons) == "table" and hero.Weapons[kit.Name] ~= nil
+    local thirst = nil
+    if call("IsBonusUnusedWeapon", kit.Name) then
+        local state = global("GameState")
+        local upgrades = type(state) == "table" and state.WorldUpgrades or {}
+        thirst = game_name(upgrades.WorldUpgradeUnusedWeaponBonusT2 and "UnusedWeaponBonusTrait2"
+            or "UnusedWeaponBonusTrait")
+    end
+    return message.join("list", equipped and t("state.equipped") or nil, thirst)
+end
+
+local function plot_state(plot)
+    if plot.SeedName == nil then
+        return t("garden.empty")
+    elseif plot.ReadyForHarvest then
+        return t("garden.ready")
+    end
+    return t("garden.growing")
+end
+
+-- Dora's spots in the main grounds (DoraTeleportHub, HubPresentation.lua):
+-- she moves to the one in the area the player walks into, and her shop
+-- opens on that area's section. The Taverna's once it is restored.
+local DORA_SPOTS = {
+    { id = 583650, category = 1 },
+    { id = 560665, category = 2 },
+    { id = 742268, category = 3, upgrade = "WorldUpgradeTaverna" },
+}
+
+local function cosmetics_area(index)
+    local screens = global("ScreenData")
+    local shop = type(screens) == "table" and screens.CosmeticsShop or nil
+    local categories = type(shop) == "table" and shop.ItemCategories or {}
+    local category = categories[index or 1]
+    local key = type(category) == "table" and "cosmetics." .. tostring(category.Name) or nil
+    return key and locale.find("world", key) and t(key) or t("cosmetics.shop")
+end
+
+local function hero_distance(id)
+    local run = global("CurrentRun")
+    local hero = type(run) == "table" and type(run.Hero) == "table" and run.Hero.ObjectId or nil
+    return hero and call("GetDistance", { Id = hero, DestinationId = id }) or math.huge
+end
+
+local function in_order(list)
+    table.sort(list, function(a, b)
+        local ra, rb = a.rank or 0, b.rank or 0
+        if ra ~= rb then
+            return ra < rb
+        end
+        return a.id < b.id
+    end)
+end
+
+-- Returns column name -> list of things in the column's order.
+function things.gather()
+    local columns = {}
+    for _, column in ipairs(things.COLUMNS) do
+        columns[column] = {}
+    end
+    local placed = {} -- id -> true once in a column
+    local function add(column, id, name, state, rank)
+        if id == nil then
+            return
+        end
+        placed[id] = true
+        local list = columns[column]
+        list[#list + 1] = { id = id, name = name, state = state, rank = rank }
+    end
+    local state = map_state()
+    local current = room() or {}
+    local required = type(state.RoomRequiredObjects) == "table" and state.RoomRequiredObjects or {}
+
+    -- Exits: the room's doors, then the Chaos gate.
+    for id, door in pairs(type(state.OfferedExitDoors) == "table" and state.OfferedExitDoors or {}) do
+        if type(door) == "table" then
+            add("exits", id, door_name(door), not door.ReadyToUse and message.t("state.locked") or nil,
+                door.Name == "SecretDoor" and 2 or 1)
+        end
+    end
+    for id, wheel in pairs(type(state.ShipWheels) == "table" and state.ShipWheels or {}) do
+        if type(wheel) == "table" and not placed[id] then
+            add("exits", id, reward_name(wheel.ChosenRewardType, wheel.ForceLootName), nil, 1)
+        end
+    end
+
+    -- Rewards.
+    local loot = global("LootObjects")
+    for id, item in pairs(type(loot) == "table" and loot or {}) do
+        if type(item) == "table" and call("IsAlive", { Id = id }) and useable(id) then
+            add("rewards", id, name_of(item), nil, required[id] and REWARD_RANK.required or REWARD_RANK.loot)
+        end
+    end
+    for _, id in ipairs(type(current.HighValueBreakableIds) == "table" and current.HighValueBreakableIds or {}) do
+        if call("IsAlive", { Id = id }) then
+            add("rewards", id, t("reward.urn"), nil, REWARD_RANK.junk)
+        end
+    end
+    for _, key in ipairs({ "ChallengeSwitch", "MetaRewardStand" }) do
+        local object = current[key]
+        local id = object_id(object)
+        if id and useable(id) then
+            add("rewards", id, name_of(object), nil, REWARD_RANK.challenge)
+        end
+    end
+
+    -- Services: the room's, Charon's wares, then the Crossroads'.
+    for _, key in ipairs({ "WellShop", "SellTraitShop", "SurfaceShop" }) do
+        local object = current[key]
+        local id = object_id(object)
+        if id and useable(id) then
+            add("services", id, name_of(object), nil, 1)
+        end
+    end
+    local store = type(current.Store) == "table" and current.Store.SpawnedStoreItems or nil
+    for _, item in ipairs(type(store) == "table" and store or {}) do
+        local id = object_id(item)
+        if id and useable(id) then
+            add("services", id, name_of(item), nil, 2)
+        end
+    end
+
+    -- The Crossroads' stands and plots, in the game's order.
+    for id, kit in pairs(type(state.WeaponKits) == "table" and state.WeaponKits or {}) do
+        if type(kit) == "table" and useable(id) then
+            add("weapons", id, name_of(kit), weapon_state(kit), game_order("weapons", kit.Name))
+        end
+    end
+    local game_state = global("GameState")
+    local equipped_familiar = type(game_state) == "table" and game_state.EquippedFamiliar or nil
+    for id, kit in pairs(type(state.FamiliarKits) == "table" and state.FamiliarKits or {}) do
+        if type(kit) == "table" then
+            local unit = object_id(kit.Unit)
+            local equipped = kit.Name == equipped_familiar
+            -- An equipped familiar is sent to rest at its stand; one resting
+            -- sits on it, and is invited there.
+            local target = (equipped or not useable(unit)) and id or unit
+            if useable(target) then
+                add("familiars", target, game_name(kit.Name), equipped and t("state.equipped") or nil,
+                    game_order("familiars", kit.Name))
+                placed[id] = true
+                if unit then
+                    placed[unit] = true
+                end
+            end
+        end
+    end
+    local plots = type(game_state) == "table" and game_state.GardenPlots or nil
+    if type(plots) == "table" then
+        local garden = global("GardenData")
+        local order = type(garden) == "table" and garden.PlotOrder or {}
+        for index, id in ipairs(order) do
+            local plot = plots[id]
+            if type(plot) == "table" and useable(id) then
+                add("garden", id, t("garden.plot", { n = index }), plot_state(plot))
+            end
+        end
+    end
+
+    -- Dora's spots, where the map has them.
+    local upgrades = type(game_state) == "table" and type(game_state.WorldUpgrades) == "table"
+        and game_state.WorldUpgrades or {}
+    local spots = false
+    for _, spot in ipairs(DORA_SPOTS) do
+        if call("GetLocation", { Id = spot.id }) and (not spot.upgrade or upgrades[spot.upgrade]) then
+            spots = true
+            add("cosmetics", spot.id, game_name(DORA), cosmetics_area(spot.category), spot.category)
+        end
+    end
+
+    -- The tent, entered by walking in: its doorway.
+    local entrances = call("GetIds", { Name = "TentEntrance" })
+    if type(entrances) == "table" and #entrances > 0 then
+        table.sort(entrances)
+        add("exits", entrances[1], t("exit.tent"), nil, 3)
+    end
+
+    -- Units: characters (those with something new to say first), and Dora
+    -- under both npcs and, where she has no spots, cosmetics.
+    local doras = {}
+    local enemies = global("ActiveEnemies")
+    for id, unit in pairs(type(enemies) == "table" and enemies or {}) do
+        -- Skelly is an enemy to the game, as the training target, and a
+        -- character to talk to.
+        local character = type(unit) == "table"
+            and (unit.DamageType ~= "Enemy" or unit.OnUsedFunctionName == "UseNPC")
+        if character and not placed[id] and useable(id) then
+            if unit.Name == DORA then
+                doras[#doras + 1] = id
+                if not spots then
+                    add("cosmetics", id, game_name(DORA), cosmetics_area(unit.DefaultCategoryIndex))
+                end
+            else
+                add("npcs", id, name_of(unit), nil, unit.NextInteractLines ~= nil and 1 or 2)
+            end
+        end
+    end
+    for id in pairs(type(state.InspectPoints) == "table" and state.InspectPoints or {}) do
+        if not placed[id] and useable(id) then
+            add("npcs", id, t("npc.lore"), nil, 4)
+        end
+    end
+
+    -- Every other obstacle the player can use.
+    local obstacles = type(state.ActiveObstacles) == "table" and state.ActiveObstacles or {}
+    for id, object in pairs(obstacles) do
+        if type(object) == "table" and not placed[id] and useable(id) then
+            local fn = object.OnUsedFunctionName
+            if EXIT_FUNCTIONS[fn] or EXIT_NAMES[object.Name] then
+                add("exits", id, hub_exit_name(object) or name_of(object), nil, EXIT_RANKS[fn] or 1)
+            elseif consumable(object) then
+                add("rewards", id, name_of(object), nil, drop_rank(object, required[id]))
+            elseif HARVEST[object.Name] then
+                add("rewards", id, name_of(object), nil, REWARD_RANK.gathering)
+            elseif REWARD_NAMES[object.Name] then
+                add("rewards", id, name_of(object), nil, REWARD_RANK.challenge)
+            elseif object.Name == "ZagContract" or HUB_SERVICES[object.Name] then
+                add("services", id, name_of(object), nil, object.Name == "ZagContract" and 2 or 3)
+                if SERVICE_NPCS[object.Name] then
+                    add("npcs", id, name_of(object), nil, 3)
+                end
+            elseif object.Name == "CosmeticsShop" then
+                add("cosmetics", id, game_name(DORA), cosmetics_area(object.DefaultCategoryIndex))
+            elseif object.SpecialInteractFunctionName ~= nil and not NOT_NPCS[object.Name] then
+                -- A shade: saluted, and perhaps used too.
+                add("npcs", id, name_of(object), nil, 3)
+            else
+                local locked = object.UseText == "UseLockedSkellyStatue" and message.t("state.locked") or nil
+                add("interactables", id, name_of(object), locked, interactable_rank(object))
+            end
+        end
+    end
+
+    -- One entry for the nearest Dora among the characters.
+    local dora, dora_distance = nil, math.huge
+    for _, id in ipairs(doras) do
+        local distance = hero_distance(id)
+        if distance < dora_distance then
+            dora, dora_distance = id, distance
+        end
+    end
+    if dora then
+        add("npcs", dora, game_name(DORA), nil, 2)
+    end
+    for _, column in ipairs(things.COLUMNS) do
+        if column ~= "garden" then
+            in_order(columns[column])
+        end
+    end
+    return columns
+end
+
+return things

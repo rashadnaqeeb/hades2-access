@@ -96,10 +96,19 @@ test("a held d-pad direction repeats after a pause", function()
     eq(#sim.spoken, count + 1, "stops when released")
 end)
 
-test("without a screen the controller is the game's", function()
+test("without a screen the controller is the game's but for the teleport list's d-pad down", function()
     local sim = setup()
     sim.host.tick(0.016, 0)
-    ok(not sim.swallowed:find("b", 1, true) and not sim.swallowed:find("a", 1, true), sim.swallowed)
+    eq(sim.swallowed:gsub("k%d+:%d+ ?", ""):gsub(" $", ""), "b12")
+end)
+
+test("while the game shows a screen the mod does not read, d-pad down is the game's", function()
+    local sim = setup()
+    sim.G.AreScreensActive = function()
+        return true
+    end
+    sim.host.tick(0.016, 0)
+    ok(not sim.swallowed:find("b", 1, true), sim.swallowed)
 end)
 
 test("the pause menu takes the keys back", function()

@@ -9,7 +9,7 @@ local ui = {}
 
 -- macOS key codes.
 ui.KEY = { Down = 125, Up = 126, Right = 124, Left = 123, Return = 36, Space = 49, Escape = 53, S = 1,
-    Backspace = 51, Tab = 48 }
+    Backspace = 51, Tab = 48, M = 46 }
 
 ui.TEXT = {
     MenuTitle = { "Boon of Zeus" },

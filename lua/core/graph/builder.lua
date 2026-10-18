@@ -213,14 +213,27 @@ end
 -- move within a column; left and right go back to where the cursor last
 -- was in the next column, else to the same row (or the last control of a
 -- shorter column). Each column is numbered on its own. Empty columns are
--- skipped. key names this set of columns, keeping each column's place.
+-- skipped. key names this set of columns, keeping each column's place. A
+-- column with a label (a Message) is a context: the label is spoken when
+-- focus enters the column, and is never a stop itself.
 function Builder:columns(key, columns)
     local placed = {}
     for c, column in ipairs(columns) do
         if #column > 0 and not suppressed(self) then
+            local parent = current_parent(self)
+            local heading = nil
+            if column.label then
+                heading = {
+                    key = "ctx:" .. (parent and parent.key or "") .. "/" .. key .. "#" .. c,
+                    control = { parts = { { kind = "label", text = column.label } } },
+                    parent = parent,
+                    focusable = false,
+                }
+            end
             local nodes = {}
             for _, entry in ipairs(column) do
                 local node = make_node(self, entry.key, entry.control)
+                node.parent = heading or node.parent
                 node.lane = key .. "#" .. c
                 nodes[#nodes + 1] = node
             end

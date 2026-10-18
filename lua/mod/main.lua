@@ -24,6 +24,7 @@ local screens = require("mod.ui.screens")
 local settings = require("mod.settings")
 local speech = require("mod.speech")
 local textboxes = require("mod.textboxes")
+local world_list = require("mod.world.list")
 
 local main = {}
 
@@ -50,6 +51,7 @@ function main.load(loading_host)
     presentation.load()
     menus.load(input)
     screens.load(input, host)
+    world_list.load(input)
     log.info("module loaded")
 end
 
@@ -75,11 +77,13 @@ end
 -- Development requests from the dev server: "action" with an action id;
 -- "setting" with nothing (list all), a path (show one), or a path and a
 -- JSON value (set it); "gui" for the open screens and the focused graph;
--- "text" with a text id, for its name and description as the mod speaks
--- them.
+-- "world" for the teleport list's things in the room; "text" with a text
+-- id, for its name and description as the mod speaks them.
 function main.dev(kind, argument)
     if kind == "gui" then
         return screens.describe()
+    elseif kind == "world" then
+        return world_list.describe()
     elseif kind == "text" then
         return message.game(argument or ""):resolve() .. "\n" .. message.game(argument or "", { description = true }):resolve()
     elseif kind == "action" then

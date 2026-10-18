@@ -18,7 +18,8 @@ test("the first tick loads the module", function()
     sim.host.tick(0, 0)
     ok(sim.host.module, "module loaded")
     ok(logged(sim, "info: module loaded"), table.concat(sim.logged, "\n"))
-    eq(sim.swallowed, "k15:3")
+    -- Ctrl+Shift+R, and the teleport list's d-pad down and M.
+    eq(sim.swallowed, "b12 k15:3 k46:0")
 end)
 
 test("a bound key performs its action and is swallowed", function()
@@ -55,7 +56,7 @@ test("rebinding is saved and applied", function()
     sim.data["settings.json"] = '{ "keys.speech.repeat": ["F5"] }'
     sim.host.reload(true)
     sim.host.tick(0, 0)
-    eq(sim.swallowed, "k96:0")
+    eq(sim.swallowed, "b12 k46:0 k96:0")
 end)
 
 test("wraps forward to the current handlers and survive script re-runs", function()

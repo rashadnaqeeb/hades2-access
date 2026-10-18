@@ -24,6 +24,12 @@ local spec = ""
 -- Controller inputs held down for an action that repeats: pad name ->
 -- { action, next = clock time of the next repeat }.
 local held = {}
+-- Controller inputs the mod took while they are still down: swallow item
+-- ("b0", "a1") -> true. The game reads the controller's state every frame
+-- rather than its presses, so a button freed while still held (an action
+-- closing the screen that took it) would reach the game as a press. Each
+-- stays swallowed until it is released.
+local taken = {}
 local REPEAT_DELAY = 0.4
 local REPEAT_INTERVAL = 0.1
 
@@ -41,6 +47,7 @@ function input.load()
     end
     live_key = nil
     held = {}
+    taken = {}
 end
 
 -- Adds an action (see core.input) with a setting for its chords.
@@ -65,6 +72,34 @@ local function perform(action)
     end
 end
 
+-- The swallow spec with the controller inputs still held from before.
+local function with_taken(base)
+    if next(taken) == nil then
+        return base
+    end
+    local items, seen = {}, {}
+    for item in base:gmatch("%S+") do
+        items[#items + 1] = item
+        seen[item] = true
+    end
+    for item in pairs(taken) do
+        if not seen[item] then
+            items[#items + 1] = item
+        end
+    end
+    table.sort(items)
+    return table.concat(items, " ")
+end
+
+local function in_spec(item)
+    for present in spec:gmatch("%S+") do
+        if present == item then
+            return true
+        end
+    end
+    return false
+end
+
 function input.tick()
     local current = categories()
     local key = table.concat(current, " ")
@@ -73,7 +108,7 @@ function input.tick()
         live = registry:live(current)
         spec = registry:swallow_spec(live, keymap.code)
     end
-    native.set_swallowed(spec)
+    native.set_swallowed(with_taken(spec))
     local now = native.clock()
     local events = native.input_events()
     if events ~= "" then
@@ -83,6 +118,12 @@ function input.tick()
                 perform(action)
             end
             local pad = core_input.pad_name(event)
+            local item = pad and keys.pad_swallow(pad)
+            if item and event.action == "down" and in_spec(item) then
+                taken[item] = true
+            elseif item and event.action == "up" then
+                taken[item] = nil
+            end
             if pad and event.action == "down" and action and action.repeats then
                 held[pad] = { action = action, next = now + REPEAT_DELAY }
             elseif pad and event.action == "up" then

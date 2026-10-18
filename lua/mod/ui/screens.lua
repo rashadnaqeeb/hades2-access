@@ -50,6 +50,18 @@
 --            index, count } among the tabs shown, or nil (optional)
 --   build    function(screen, builder, name) declaring its controls
 -- `screen` is the game's live screen table, looked up afresh each time.
+--
+-- The mod also opens screens of its own (the teleport list), at most one
+-- at a time, over the game's world: screens.open(spec) with
+--   key      a name for it
+--   title    function(first) -> Message, spoken when it opens (optional)
+--   build    function(builder) declaring its controls
+--   alive    function() -> whether it may stay open (optional), asked
+--            every frame
+--   closed   function(), once it has closed, however (optional)
+-- It closes with Escape, Backspace or the controller's right face button,
+-- with screens.close(), when alive says no, and whenever the game opens a
+-- screen of its own or pauses. It starts at its top each time it opens.
 
 local fallback = require("mod.ui.screens.fallback")
 local game = require("mod.ui.game")
@@ -81,6 +93,7 @@ local titled = {} -- instance key -> true once its title was spoken
 local tab_shown = {} -- instance key -> navigator key of the tab last shown
 local broken = {} -- instance key -> true once its adapter failed
 local waiting = {} -- instance key -> when it was first seen not ready
+local own = nil -- the mod's own screen while open (see screens.open)
 
 function screens.register(adapter)
     adapters[adapter.name] = adapter
@@ -162,9 +175,78 @@ local function ready(name, screen)
     return false
 end
 
+local OWN_PREFIX = "own:"
+
+local function own_screen(spec)
+    local key = OWN_PREFIX .. spec.key
+    return {
+        key = key,
+        instance = key,
+        tabbed = false,
+        title = function(first)
+            return first and spec.title and spec.title() or nil
+        end,
+        build = function(_, b)
+            local ok, err = xpcall(spec.build, debug.traceback, b)
+            if not ok then
+                log.report("screen " .. key, err)
+            end
+        end,
+    }
+end
+
+function screens.open(spec)
+    screens.close()
+    own = spec
+end
+
+-- Closes the mod's own screen, if one is open.
+function screens.close()
+    if not own then
+        return
+    end
+    local spec = own
+    local key = OWN_PREFIX .. spec.key
+    own = nil
+    open[key] = nil
+    introduced[key] = nil
+    titled[key] = nil
+    if nav then
+        nav:closed(key)
+    end
+    if spec.closed then
+        local ok, err = xpcall(spec.closed, debug.traceback)
+        if not ok then
+            log.report("screen closed " .. key, err)
+        end
+    end
+end
+
+function screens.own_open()
+    return own ~= nil
+end
+
+local function own_alive()
+    if game.paused() or game.screens_active() or menus.active() then
+        return false
+    end
+    if own.alive then
+        local ok, alive = xpcall(own.alive, debug.traceback)
+        if not ok then
+            log.report("screen alive " .. own.key, alive)
+            return false
+        end
+        return alive
+    end
+    return true
+end
+
 local function find_top()
     if game.paused() then
         return nil
+    end
+    if own then
+        return own_screen(own)
     end
     for _, name in ipairs(game.screen_order()) do
         local screen = game.screen(name)
@@ -188,6 +270,9 @@ end
 
 local function forget_closed()
     local alive = {}
+    if own then
+        alive[OWN_PREFIX .. own.key] = true
+    end
     for _, name in ipairs(game.screen_order()) do
         local screen = game.screen(name)
         if screen then
@@ -248,6 +333,9 @@ end
 
 function screens.tick()
     frame = frame + 1
+    if own and not own_alive() then
+        screens.close()
+    end
     forget_closed()
     watch()
     local focused = find_top()
@@ -272,16 +360,22 @@ function screens.tick()
 end
 
 -- The input categories live now, most specific first: the Lua screen's
--- keys while one has the cursor (with the tab keys when it has tabs), the
--- C++ menus' while one of those is up, and none while the key mapping
--- screen waits for a key to bind.
+-- keys while one has the cursor (with the tab keys when it has tabs, the
+-- closing keys on the mod's own screen), the C++ menus' while one of those
+-- is up, the world's keys while the game shows no screen, and none while
+-- the key mapping screen waits for a key to bind.
 function screens.categories()
     if menus.remapping() then
         return {}
     elseif focused_key then
+        if own then
+            return { "own", "ui", "global" }
+        end
         return focused_tabs and { "tabs", "ui", "global" } or { "ui", "global" }
     elseif menus.active() then
         return { "menu", "global" }
+    elseif not game.paused() and not game.screens_active() then
+        return { "world", "global" }
     end
     return { "global" }
 end
@@ -305,6 +399,7 @@ function screens.load(input, host)
     tab_shown = {}
     broken = {}
     waiting = {}
+    own = nil
     focused_key = nil
     focused_tabs = false
     nav = navigator.new(presentation.navigator_hooks())
@@ -331,6 +426,8 @@ function screens.load(input, host)
     action(input, "ui.previous_tab", { "Shift+Tab" }, function()
         game_controls.press("MenuLeft")
     end, false, "tabs")
+    -- The mod's own screen closes as the game's screens go back.
+    action(input, "own.close", { "Escape", "Backspace", "PadEast" }, screens.close, false, "own")
     input.set_categories(screens.categories)
     for _, file in ipairs(ADAPTERS) do
         local adapter = require("mod.ui.screens." .. file)
@@ -349,6 +446,9 @@ function screens.describe()
         local screen = game.screen(name)
         local adapter = screen and adapter_for(name, screen)
         names[#names + 1] = name .. (adapter and (" [" .. (adapter.name or "fallback") .. "]") or "")
+    end
+    if own then
+        names[#names + 1] = OWN_PREFIX .. own.key
     end
     lines[#lines + 1] = "open: " .. (#names > 0 and table.concat(names, ", ") or "none")
     lines[#lines + 1] = nav and nav:describe() or "not loaded"

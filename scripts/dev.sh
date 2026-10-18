@@ -13,6 +13,7 @@
 #   scripts/dev.sh action ID     perform a mod action as its key would (speech.repeat)
 #   scripts/dev.sh setting [PATH [JSON]]          list settings, show one, or set one
 #   scripts/dev.sh gui           the open screens and the focused screen's graph
+#   scripts/dev.sh world         the teleport list's things in the room, by column
 #   scripts/dev.sh swallow 'k1 k13:2 b11 a0'     hide keys (k<code>[:<mods>]), buttons, axes ('' clears)
 #   scripts/dev.sh press-key "1 4000"            hold a key (S) for the game, milliseconds optional
 #   scripts/dev.sh press-button "0 500"          hold a gamepad button, milliseconds optional
@@ -48,12 +49,15 @@ case "${1:-}" in
 	gui)
 		printf "return Hades2AccessHost.dev('gui')" | curl -sS -m 30 -X POST --data-binary @- "$server/eval"
 		;;
+	world)
+		printf "return Hades2AccessHost.dev('world')" | curl -sS -m 30 -X POST --data-binary @- "$server/eval"
+		;;
 	swallow) curl -sS -m 5 -X POST --data-binary "${2:-}" "$server/input/swallow" ;;
 	press-key | press-button)
 		curl -sS -m 5 -X POST --data-binary "${2:-}" "$server/input/$1"
 		;;
 	*)
-		echo "usage: $0 health | log | eval 'lua' | eval - | reload [force] | module | speech [N] | input | action ID | setting [PATH [JSON]] | gui | swallow SPEC | press-key | press-button" >&2
+		echo "usage: $0 health | log | eval 'lua' | eval - | reload [force] | module | speech [N] | input | action ID | setting [PATH [JSON]] | gui | world | swallow SPEC | press-key | press-button" >&2
 		exit 2
 		;;
 esac

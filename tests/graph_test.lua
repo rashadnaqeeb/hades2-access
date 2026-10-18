@@ -99,6 +99,23 @@ test("columns are lists side by side, numbered apart", function()
     eq(r.nodes.y.count, 2)
 end)
 
+test("a column's heading is spoken on entering it and is never a stop", function()
+    setup()
+    local b = builder.new()
+    b:columns("cols", {
+        { label = "Rewards", { key = "a", control = item("A") }, { key = "b", control = item("B") } },
+        { label = "Exits", { key = "x", control = item("X") } },
+    })
+    local r = b:build()
+    eq(edge(r, "b", "right"), "x", "from the bottom of a longer column")
+    eq(edge(r, "x", "left"), "a")
+    eq(r.start, "a")
+    eq(announcer.compose(nil, r.nodes.a):resolve(), "Rewards, A, 1 of 2")
+    eq(announcer.compose(announcer.path(r.nodes.a), r.nodes.b):resolve(), "B, 2 of 2")
+    eq(announcer.compose(announcer.path(r.nodes.b), r.nodes.x):resolve(), "Exits, X")
+    eq(announcer.compose(announcer.path(r.nodes.x), r.nodes.a):resolve(), "Rewards, A, 1 of 2")
+end)
+
 test("raw nodes take explicit edges and seams to rows are stitched", function()
     setup()
     local b = builder.new()

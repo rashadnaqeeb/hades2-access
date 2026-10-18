@@ -41,6 +41,13 @@ function game.paused()
     return type(state) == "table" and state.IsPaused == true
 end
 
+-- Whether the game shows a screen of its own (AreScreensActive: one open,
+-- opening or closing). The HUD is not one.
+function game.screens_active()
+    local active = global("AreScreensActive")
+    return active ~= nil and active() == true
+end
+
 -- One of the game's settings (GetConfigOptionValue), or nil.
 function game.option(name)
     local get = global("GetConfigOptionValue")
