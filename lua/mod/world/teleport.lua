@@ -15,13 +15,17 @@
 -- they stand: the two sides of the Crossroads' main grounds (which move
 -- Dora), the tent's doorway, the altar, the overlooks at the edge of some
 -- regions' rooms, the floors after the Tartarus boss. Walking always
--- crosses them; a teleport would jump over them. So a teleport from one
--- side of a gateway to the other first stops on the gateway, the point of
--- the far side's group nearest the destination, for long enough that the
--- game sees the crossing. A side is the group whose point is nearest. The
--- engine watches the player's position, so stopping on a point fires its
--- trigger as walking onto it would (tried on the Crossroads' west side:
--- Dora moved to the Taverna).
+-- crosses them; a teleport would jump over them. Each pair splits the
+-- ground in three along the line between its two groups: beyond the first
+-- group's gateway, beyond the second's, and the stretch between them (the
+-- main grounds' passage, which the tent opens onto). The game's state is
+-- the last gateway crossed, so walking into the middle from either side
+-- leaves it alone, and walking to one end crosses that end's gateway last.
+-- So a teleport to one end, from anywhere not already there, first stops on
+-- that end's gateway point nearest the destination, long enough for the
+-- game to see the crossing. The engine watches the player's position, so
+-- stopping on a point fires its trigger as walking onto it would (tried on
+-- the Crossroads' west side: Dora moved to the Taverna).
 
 local log = require("core.log")
 
@@ -124,21 +128,44 @@ local function nearest(list, at)
     return best, best_distance
 end
 
+local function centre(list)
+    local x, y = 0, 0
+    for _, point in ipairs(list) do
+        x, y = x + point.X, y + point.Y
+    end
+    return { X = x / #list, Y = y / #list }
+end
+
+-- Which end of a pair a place is at: 1 beyond the first group's gateway, 2
+-- beyond the second's, nil between them. Measured along the line from the
+-- first group's centre to the second's.
+local function region(a, b, at)
+    local ca, cb = centre(a), centre(b)
+    local dx, dy = cb.X - ca.X, cb.Y - ca.Y
+    local length = math.sqrt(dx * dx + dy * dy)
+    if length < 1 then
+        return nil
+    end
+    local along = ((at.X - ca.X) * dx + (at.Y - ca.Y) * dy) / length
+    if along <= 0 then
+        return 1
+    elseif along >= length then
+        return 2
+    end
+    return nil
+end
+
 -- The gateway points to stop on between two places, in the order walking
 -- would meet them.
 local function crossings(from, to)
     local stops = {}
     for _, pair in ipairs(GATEWAYS) do
-        local a, b = points(pair[1]), points(pair[2])
-        if #a > 0 and #b > 0 then
-            local _, from_a = nearest(a, from)
-            local _, from_b = nearest(b, from)
-            local to_a_point, to_a = nearest(a, to)
-            local to_b_point, to_b = nearest(b, to)
-            local from_side, to_side = from_a <= from_b, to_a <= to_b
-            if from_side ~= to_side then
-                local stop = to_side and to_a_point or to_b_point
-                stops[#stops + 1] = { X = stop.X, Y = stop.Y, distance = distance(stop, from) }
+        local groups = { points(pair[1]), points(pair[2]) }
+        if #groups[1] > 0 and #groups[2] > 0 then
+            local to_end = region(groups[1], groups[2], to)
+            if to_end and region(groups[1], groups[2], from) ~= to_end then
+                local stop = nearest(groups[to_end], to)
+                stops[#stops + 1] = { X = stop.X, Y = stop.Y, distance = distance(stop, from), group = pair[to_end] }
             end
         end
     end
@@ -166,6 +193,7 @@ function teleport.to(id, done)
                 return
             end
             for _, stop in ipairs(crossings(GetLocation({ Id = hero }), found[1])) do
+                log.info("teleport: crossing %s", stop.group)
                 Teleport({ Id = hero, OffsetX = stop.X, OffsetY = stop.Y })
                 wait(GATEWAY_SETTLE)
             end

@@ -317,3 +317,30 @@ test("a teleport on one side of a gateway does not stop on it", function()
     end
     eq(moves, 1, "the fountain is east too")
 end)
+
+test("from between two gateways, as from the tent, a teleport to one end stops on its gateway", function()
+    local sim = setup()
+    room(sim, function(_, place)
+        place(70, -400, 0)
+        place(71, -200, 0)
+        sim.groups = { WestSideEntrance = { 70 }, EastSideEntrance = { 71 } }
+        -- The hero stands between the gateways, though nearer the west's.
+        place(HERO, -320, 900)
+    end)
+    press(sim, "M")
+    sim.host.tick(0.016, 0)
+    for _ = 1, 3 do
+        press(sim, "Right")
+    end
+    press(sim, "Down")
+    press(sim, "Return")
+    local moves = {}
+    for _, call in ipairs(sim.calls) do
+        if call.name == "Teleport" then
+            moves[#moves + 1] = string.format("%.0f", call.args.OffsetX)
+        end
+    end
+    eq(moves[1], "-400", "the west gateway first")
+    ok(sim.logged[#sim.logged - 1]:find("crossing WestSideEntrance", 1, true) or
+        sim.logged[#sim.logged]:find("crossing WestSideEntrance", 1, true), table.concat(sim.logged, "\n"))
+end)
