@@ -14,9 +14,11 @@
 #   scripts/dev.sh setting [PATH [JSON]]          list settings, show one, or set one
 #   scripts/dev.sh gui           the open screens and the focused screen's graph
 #   scripts/dev.sh world         the teleport list's things in the room, by column
+#   scripts/dev.sh teleport ID   teleport to one of them as choosing it would
 #   scripts/dev.sh swallow 'k1 k13:2 b11 a0'     hide keys (k<code>[:<mods>]), buttons, axes ('' clears)
 #   scripts/dev.sh press-key "1 4000"            hold a key (S) for the game, milliseconds optional
 #   scripts/dev.sh press-button "0 500"          hold a gamepad button, milliseconds optional
+#   scripts/dev.sh screenshot [FILE]             capture the game's window (Mac), 1400 pixels wide
 set -euo pipefail
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"
@@ -52,12 +54,23 @@ case "${1:-}" in
 	world)
 		printf "return Hades2AccessHost.dev('world')" | curl -sS -m 30 -X POST --data-binary @- "$server/eval"
 		;;
+	teleport)
+		printf "return Hades2AccessHost.dev('teleport', [==[%s]==])" "${2:?thing id required}" |
+			curl -sS -m 30 -X POST --data-binary @- "$server/eval"
+		;;
 	swallow) curl -sS -m 5 -X POST --data-binary "${2:-}" "$server/input/swallow" ;;
 	press-key | press-button)
 		curl -sS -m 5 -X POST --data-binary "${2:-}" "$server/input/$1"
 		;;
+	screenshot)
+		file="${2:-/tmp/hades2access-screenshot.png}"
+		window="$(swift "$repo/scripts/macos/game-window.swift")"
+		screencapture -x -o -l"$window" "$file"
+		sips -Z 1400 "$file" >/dev/null
+		echo "$file"
+		;;
 	*)
-		echo "usage: $0 health | log | eval 'lua' | eval - | reload [force] | module | speech [N] | input | action ID | setting [PATH [JSON]] | gui | world | swallow SPEC | press-key | press-button" >&2
+		echo "usage: $0 health | log | eval 'lua' | eval - | reload [force] | module | speech [N] | input | action ID | setting [PATH [JSON]] | gui | world | teleport ID | swallow SPEC | press-key | press-button | screenshot [FILE]" >&2
 		exit 2
 		;;
 esac

@@ -77,13 +77,16 @@ end
 -- Development requests from the dev server: "action" with an action id;
 -- "setting" with nothing (list all), a path (show one), or a path and a
 -- JSON value (set it); "gui" for the open screens and the focused graph;
--- "world" for the teleport list's things in the room; "text" with a text
+-- "world" for the teleport list's things in the room; "teleport" with a
+-- thing's id, to teleport there as the list would; "text" with a text
 -- id, for its name and description as the mod speaks them.
 function main.dev(kind, argument)
     if kind == "gui" then
         return screens.describe()
     elseif kind == "world" then
         return world_list.describe()
+    elseif kind == "teleport" then
+        return world_list.go(argument)
     elseif kind == "text" then
         return message.game(argument or ""):resolve() .. "\n" .. message.game(argument or "", { description = true }):resolve()
     elseif kind == "action" then

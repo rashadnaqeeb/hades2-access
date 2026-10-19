@@ -147,6 +147,21 @@ function list.load(input)
     })
 end
 
+-- Teleports to the thing with this id as choosing it would, for the dev
+-- server.
+function list.go(id)
+    local gathered = things.gather()
+    for _, name in ipairs(things.COLUMNS) do
+        for _, thing in ipairs(gathered[name]) do
+            if tostring(thing.id) == tostring(id) then
+                teleport.to(thing.id, arrived(thing))
+                return thing.name:resolve()
+            end
+        end
+    end
+    return "no thing " .. tostring(id)
+end
+
 -- The room's things by column, for the dev server.
 function list.describe()
     local lines = {}

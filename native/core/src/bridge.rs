@@ -17,7 +17,7 @@ use std::time::Duration;
 
 use hades2access_common::log;
 
-use crate::{audio, controls, files, gametext, input, lua, menus, speech};
+use crate::{audio, controls, files, gametext, input, lua, menus, path, speech};
 
 pub const TABLE: &CStr = c"Hades2AccessNative";
 
@@ -56,6 +56,7 @@ const FUNCTIONS: &[(&CStr, lua::CFunction)] = &[
     (c"save_slot", save_slot),
     (c"gamepad_glyphs", gamepad_glyphs),
     (c"gamepad_type", gamepad_type),
+    (c"path", walk_path),
 ];
 
 /// Whether the table is in place in the current environment, as far as the
@@ -432,3 +433,29 @@ unsafe extern "C" fn gamepad_type(state: *mut c_void) -> c_int {
     })
 }
 
+/// `path(id, x, y, success_distance)`: whether the unit with this object id
+/// could walk from where it stands to (x, y), arriving within
+/// `success_distance`, by the engine's own pathfinder: its result (0 already
+/// there, 1 a path, 2 or 3 it gave up partway, 4 no path), then where the
+/// path ends, x and y, when it has nodes. Nothing when the pathfinder or the
+/// unit is not there (see `path::walk`).
+unsafe extern "C" fn walk_path(state: *mut c_void) -> c_int {
+    with_args(state, |args| {
+        let numbers: Vec<Option<f64>> = (1..=4).map(|i| args.number(i)).collect();
+        let [Some(id), Some(x), Some(y), Some(success)] = numbers[..] else {
+            return fail(args, "path needs an id, a point and a success distance");
+        };
+        let Some(walk) = path::walk(id as i32, x as f32, y as f32, success as f32) else {
+            return 0;
+        };
+        args.push_number(f64::from(walk.result));
+        match walk.end {
+            Some((end_x, end_y)) => {
+                args.push_number(f64::from(end_x));
+                args.push_number(f64::from(end_y));
+                3
+            }
+            None => 1,
+        }
+    })
+}

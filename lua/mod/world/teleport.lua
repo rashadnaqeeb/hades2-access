@@ -2,13 +2,26 @@
 -- docs/devlog.md).
 --
 -- Stand spots are tried from the side facing the player outward: 80, 110
--- and 140 units from the thing toward the player, then rings of 16 at 60
--- to 150 units. A spot is free when an invisible probe spawned there is
--- not blocked. After each move the game gets a moment to pick the use
--- target; the first spot where the thing becomes it is kept. A thing that
--- cannot be used (an urn) is reached at the first free spot. If the thing
--- never becomes the use target within MAX_TRIES spots, the player stands
--- at the first.
+-- and 140 units from the thing toward the player, then rings of 16 from 60
+-- units out to 500, the game's largest interaction distance. A thing's
+-- interaction distance counts from the edge of its outline, which on a
+-- big thing (the Crossroads' sun and moon sculpture) is hundreds of units
+-- from its centre; spots inside the outline are not free, so the rings
+-- find the edge themselves. A spot is free when an invisible probe spawned
+-- there is not blocked and Melinoë fits there: the game's own check before
+-- the Sister Blades' blink moves her (IsLocationValid with the hero, which
+-- knows her size but not the floor). Then the engine's own pathfinder (the
+-- native `path`, which the game's units walk by) is asked for a walk to
+-- each free spot: one off the floor, beyond a wall or in a closed-off
+-- pocket has none and is passed over, one past a pillar has one. The
+-- pathfinder walks a lattice of points from where she stands and stops at
+-- a point near the spot, so she stands there, where it says she can
+-- walk, rather than on the spot itself. A pathfinder that is missing or
+-- gives up leaves her on the spot. After each move the game gets a moment
+-- to pick the use target; the first stand where the thing becomes it is
+-- kept. A thing that cannot be used (an urn) is reached at the first stand.
+-- If the thing never becomes the use target within MAX_TRIES stands, the
+-- player stands at the first.
 --
 -- Gateways: a few places track where the player is by the player crossing
 -- a gateway, a distance trigger on a group of points, rather than by where
@@ -28,10 +41,21 @@
 -- the Crossroads' west side: Dora moved to the Taverna).
 
 local log = require("core.log")
+local native = require("mod.native")
 
 local teleport = {}
 
 local MAX_TRIES = 8
+-- Free spots gathered at most, for the pathfinder to choose among.
+local MAX_SPOTS = 16
+-- How near the pathfinder's last point must come to a spot. Any spot is
+-- within 40 units of a lattice point; the rest lets the walk end at a
+-- point further out when the nearest are too tight for her.
+local ARRIVAL = 72
+local RINGS = { 60, 90, 120, 150, 200, 250, 300, 350, 400, 450, 500 }
+-- Pathfinder.Result: a whole path, and no path at all.
+local WALKED = 1
+local NO_PATH = 4
 local SETTLE = 0.05
 -- How long the player stands on a gateway: enough frames for the engine's
 -- distance check and the game's trigger thread to run.
@@ -61,11 +85,11 @@ local function use_target()
     return type(target) == "table" and target.ObjectId or nil
 end
 
-local function free(x, y)
-    local probe = SpawnObstacle({ Name = "InvisibleTarget", Group = "Standing", LocationX = x, LocationY = y })
-    local blocked = IsLocationBlocked({ Id = probe })
+local function free(hero, x, y)
+    local probe = SpawnObstacle({ Name = "BlankObstacle", Group = "Standing", LocationX = x, LocationY = y })
+    local ok = not IsLocationBlocked({ Id = probe }) and IsLocationValid({ Id = hero, DestinationId = probe }) == true
     Destroy({ Id = probe })
-    return not blocked
+    return ok
 end
 
 -- Free stand spots around the thing, best first, at most `limit`.
@@ -83,14 +107,14 @@ local function spots(id, hero, limit)
     local ux, uy = dx / length, dy / length
     local found = {}
     local function try(x, y)
-        if #found < limit and free(x, y) then
+        if #found < limit and free(hero, x, y) then
             found[#found + 1] = { X = x, Y = y }
         end
     end
     for _, d in ipairs({ 80, 110, 140 }) do
         try(t.X + ux * d, t.Y + uy * d)
     end
-    for _, r in ipairs({ 60, 90, 120, 150 }) do
+    for _, r in ipairs(RINGS) do
         for i = 0, 15 do
             local a = i * math.pi / 8
             try(t.X + math.cos(a) * r, t.Y + math.sin(a) * r)
@@ -175,10 +199,53 @@ local function crossings(from, to)
     return stops
 end
 
+-- Where Melinoë would stand for a spot: the point her walk there ends at,
+-- or the spot itself when the pathfinder is missing, gives up or finds her
+-- already there; nil when she cannot walk there. Also whether the
+-- pathfinder was asked.
+local function stand(hero, spot)
+    local ok, result, x, y = pcall(function()
+        return native.path(hero, spot.X, spot.Y, ARRIVAL)
+    end)
+    if not ok or result == nil then
+        return spot, false
+    elseif result == NO_PATH then
+        return nil, true
+    elseif result == WALKED and x then
+        return { X = x, Y = y }, true
+    end
+    return spot, true
+end
+
+-- The stands for the free spots she could walk to, in order, each once, at
+-- most `limit`.
+local function stands(hero, found, limit)
+    local kept, asked = {}, 0
+    local seen = {}
+    local started = native.clock()
+    for _, spot in ipairs(found) do
+        if #kept >= limit then
+            break
+        end
+        local at, was_asked = stand(hero, spot)
+        asked = asked + (was_asked and 1 or 0)
+        local key = at and (tostring(at.X) .. "," .. tostring(at.Y))
+        if at and not seen[key] then
+            seen[key] = true
+            kept[#kept + 1] = at
+        end
+    end
+    if asked > 0 then
+        log.info("teleport: %d stands from %d spots, %d paths in %.1f ms", #kept, #found, asked,
+            (native.clock() - started) * 1000)
+    end
+    return kept
+end
+
 -- Moves the player beside the thing, in a game thread (the game must get
 -- a moment to pick the use target). done(result) follows: "reached",
 -- "near" (standing by it, but it did not become the use target) or
--- "blocked" (no free spot; the player has not moved).
+-- "blocked" (no free spot she could walk to; the player has not moved).
 function teleport.to(id, done)
     thread(function()
         local ok, err = xpcall(function()
@@ -187,7 +254,7 @@ function teleport.to(id, done)
                 return
             end
             local useable = IsUseable({ Id = id }) == true
-            local found = spots(id, hero, useable and MAX_TRIES or 1)
+            local found = stands(hero, spots(id, hero, MAX_SPOTS), useable and MAX_TRIES or 1)
             if #found == 0 then
                 done("blocked")
                 return
@@ -197,8 +264,8 @@ function teleport.to(id, done)
                 Teleport({ Id = hero, OffsetX = stop.X, OffsetY = stop.Y })
                 wait(GATEWAY_SETTLE)
             end
-            for _, spot in ipairs(found) do
-                Teleport({ Id = hero, OffsetX = spot.X, OffsetY = spot.Y })
+            for _, at in ipairs(found) do
+                Teleport({ Id = hero, OffsetX = at.X, OffsetY = at.Y })
                 if not useable then
                     done("reached")
                     return

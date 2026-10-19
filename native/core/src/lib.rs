@@ -27,6 +27,7 @@ pub mod input;
 pub mod lua;
 pub mod luahost;
 pub mod menus;
+pub mod path;
 #[cfg(feature = "devserver")]
 pub mod routes;
 pub mod sjson;
@@ -80,6 +81,7 @@ pub unsafe extern "C" fn hades2access_core_start(host: *const HostApi) -> *const
     symbols::resolve_audio();
     menus::resolve();
     controls::resolve();
+    path::resolve();
     gametext::start();
     log::log("core started");
     &API

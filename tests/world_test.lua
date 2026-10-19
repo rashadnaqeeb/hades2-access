@@ -78,6 +78,9 @@ local function room(sim, extra)
     G.IsLocationBlocked = function()
         return false
     end
+    G.IsLocationValid = function()
+        return true
+    end
     G.wait = function() end
     G.Teleport = function(args)
         sim.calls[#sim.calls + 1] = { name = "Teleport", args = args }
@@ -343,4 +346,65 @@ test("from between two gateways, as from the tent, a teleport to one end stops o
     eq(moves[1], "-400", "the west gateway first")
     ok(sim.logged[#sim.logged - 1]:find("crossing WestSideEntrance", 1, true) or
         sim.logged[#sim.logged]:find("crossing WestSideEntrance", 1, true), table.concat(sim.logged, "\n"))
+end)
+
+test("a spot where Melinoë would not fit is passed over", function()
+    local sim = setup()
+    room(sim)
+    -- The first spot, toward the hero from the fountain, is too tight.
+    sim.G.IsLocationValid = function(args)
+        local at = sim.at[args.DestinationId]
+        return not (math.abs(at.X) < 1 and math.abs(at.Y - 220) < 1)
+    end
+    press(sim, "M")
+    sim.host.tick(0.016, 0)
+    press(sim, "Return")
+    local first = ui.last_call(sim, "Teleport")
+    ok(not (math.abs(first.OffsetX) < 1 and math.abs(first.OffsetY - 220) < 1), "landed elsewhere")
+    eq(said(sim), "! Fountain")
+end)
+
+test("a spot Melinoë could not walk to is passed over", function()
+    local sim = setup()
+    room(sim)
+    -- No path to the first spot, toward the hero from the fountain.
+    sim.G.Hades2AccessNative.path = function(_, x, y)
+        if math.abs(x) < 1 and math.abs(y - 220) < 1 then
+            return 4
+        end
+        return 1, x, y
+    end
+    press(sim, "M")
+    sim.host.tick(0.016, 0)
+    press(sim, "Return")
+    local first = ui.last_call(sim, "Teleport")
+    ok(not (math.abs(first.OffsetX) < 1 and math.abs(first.OffsetY - 220) < 1), "landed elsewhere")
+    eq(said(sim), "! Fountain")
+end)
+
+test("with no spot Melinoë could walk to, the teleport fails", function()
+    local sim = setup()
+    room(sim)
+    sim.G.Hades2AccessNative.path = function()
+        return 4
+    end
+    press(sim, "M")
+    sim.host.tick(0.016, 0)
+    press(sim, "Return")
+    eq(said(sim), "! Teleport failed")
+    eq(ui.last_call(sim, "Teleport"), nil)
+end)
+
+test("Melinoë stands where the pathfinder's walk ends", function()
+    local sim = setup()
+    room(sim)
+    sim.G.Hades2AccessNative.path = function(_, x, y)
+        return 1, x + 30, y + 10
+    end
+    press(sim, "M")
+    sim.host.tick(0.016, 0)
+    press(sim, "Return")
+    local first = ui.last_call(sim, "Teleport")
+    eq(string.format("%.0f %.0f", first.OffsetX, first.OffsetY), "30 230")
+    eq(said(sim), "! Fountain")
 end)

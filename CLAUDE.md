@@ -92,7 +92,7 @@ History, spike results, the framework plan and the reasons behind decisions are 
 ## The dev loop
 
 - The user launches the game from Steam. Claude does not launch or quit it.
-- `scripts/dev.sh health | log | eval 'lua' | eval - | reload [force] | module | speech [N] | input | action ID | setting [PATH [JSON]] | gui | world | swallow SPEC | press-key | press-button` (each described in the script). The server is loopback port 8790, in builds with the `devserver` feature and only when `devserver.enable` exists. Eval waits for the Lua gate.
+- `scripts/dev.sh health | log | eval 'lua' | eval - | reload [force] | module | speech [N] | input | action ID | setting [PATH [JSON]] | gui | world | teleport ID | swallow SPEC | press-key | press-button | screenshot [FILE]` (each described in the script; `screenshot` captures the game's window on the Mac, to look at where the player stands). The server is loopback port 8790, in builds with the `devserver` feature and only when `devserver.enable` exists. Eval waits for the Lua gate.
 - `reload` replaces whatever changed: the native core, the Lua host, the module (with its string tables). It refuses unchanged files; `reload force` reloads the module anyway. A changed loader is reported and needs a relaunch.
 - Set up test situations with the game's own functions (open screens, spawn loot, start runs; see `scripts/spikes/`), then tell the user what is on screen and which keys to press.
 - Injected keys act only while the game window is active.
