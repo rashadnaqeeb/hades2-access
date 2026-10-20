@@ -9,9 +9,15 @@ local message = require("core.message")
 
 local tabs = {}
 
+local function unlocked(_, category)
+    return not category.Locked
+end
+
 -- The tab shown, for an adapter's tab: { key, label, index, count } among
--- the tabs shown, or nil.
-function tabs.tab(screen)
+-- the tabs shown, or nil. shown(index, category) says whether the game
+-- shows a tab (default: it is not Locked).
+function tabs.tab(screen, shown)
+    shown = shown or unlocked
     local categories = type(screen.ItemCategories) == "table" and screen.ItemCategories or {}
     local category = categories[screen.ActiveCategoryIndex]
     if type(category) ~= "table" then
@@ -19,7 +25,7 @@ function tabs.tab(screen)
     end
     local index, count = 0, 0
     for i, other in ipairs(categories) do
-        if not other.Locked then
+        if shown(i, other) then
             count = count + 1
             if i == screen.ActiveCategoryIndex then
                 index = count

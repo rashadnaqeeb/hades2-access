@@ -41,13 +41,25 @@ local function entry(id)
 end
 
 -- Icon names carry variants ("EarthNoTooltip", "Health_Small"); the base
--- name is tried after the full one. An icon named by an entry being read
+-- name is tried after the full one, then the resource it names. An icon named by an entry being read
 -- is dropped (see core.gametext): "Health" is "{!Icons.Health} Life".
 local resolver
+
+-- A resource's icon is named after the resource ("MixerShadowIconAlt" for
+-- MixerShadow, Shadow): its game name, when the icon table has none.
+local function resource_icon(name)
+    local resources = rawget(_G, "ResourceData")
+    local base = name:gsub("_?NoTooltip$", ""):gsub("IconAlt$", ""):gsub("Icon$", "")
+    if type(resources) == "table" and resources[base] ~= nil then
+        return "game:" .. base
+    end
+    return nil
+end
 
 local function icon(name, reading)
     local words = locale.find("icons", name)
         or locale.find("icons", (name:gsub("_?NoTooltip$", ""):gsub("_[A-Za-z]+$", "")))
+        or resource_icon(name)
     local id = words and words:match("^game:(.+)$")
     if not id then
         return words

@@ -113,3 +113,34 @@ test("an icon drawn before its own name is not named twice", function()
     eq(text.clean("Restore 10{!Icons.Health}, Lifelong.", resolve), "Restore 10 Life, Lifelong.")
     eq(text.clean("{!Icons.Health} Lifeless", resolve), "Life Lifeless")
 end)
+
+test("a word's optional ending follows the number before it, else is joined on", function()
+    local locale = require("core.locale")
+    locale.clear()
+    locale.set_language("en")
+    eq(text.clean("You have 1 chance(s) and 3 chance(s)."), "You have 1 chance and 3 chances.")
+    eq(text.clean("{$TooltipData.N}{!Icons.Clock} While(s)", function(kind)
+        return kind == "var" and "8" or nil
+    end), "8 Whiles")
+    eq(text.clean("The first 0 Boon(s)"), "The first 0 Boons")
+    eq(text.clean("a God(dess) of the hunt"), "a Goddess of the hunt")
+    eq(text.clean("Location(s) (if there is one)"), "Locations (if there is one)")
+    locale.set_language("fr")
+    eq(text.clean("1 chance(s), 2 rencontre(s)"), "1 chance, 2 rencontres")
+    locale.clear()
+end)
+
+test("a picture before a keyword label ends a part, so a comma stands for it", function()
+    local result = text.clean("{$T.N}{!Icons.Clock} {$Keywords.RecipeSpell}: Brew +6.", function(kind, name)
+        if kind == "icon" then
+            return "Whiles"
+        elseif name == "Keywords.RecipeSpell" then
+            return "Recipe"
+        end
+        return "8"
+    end)
+    eq(result, "8 Whiles, Recipe: Brew +6.")
+    eq(text.clean("In 4{!Icons.Clock}, grow.", function()
+        return "Whiles"
+    end), "In 4 Whiles, grow.", "no second comma where the game has one")
+end)

@@ -8,7 +8,8 @@
 -- brackets, and line breaks written as real newlines, as a backslash and n,
 -- or as the layout code \break with a spacing (\break 30).
 --
--- clean(text, resolve) removes the markup and tidies spacing. `resolve`, if
+-- clean(text, resolve) removes the markup and tidies spacing, and settles
+-- words written with an optional ending ("Boon(s)", "God(dess)"). `resolve`, if
 -- given, is called as resolve(kind, name) for variables ("var"), icons
 -- ("icon"), includes ("include"), glyphs ("glyph") and inline images
 -- ("image", by the image's file name: LoadingSymbol_01), and returns the
@@ -20,6 +21,7 @@
 -- UTF-8 letters and corrupted them.
 
 local locale = require("core.locale")
+local plural = require("core.plural")
 
 local text = {}
 
@@ -42,6 +44,22 @@ local function named_after(source, at, words)
         rest = rest:gsub("^" .. SPACE .. "+", ""):gsub("^{#[^{}]*}", "")
     until rest == before
     return rest:sub(1, #words) == words and not rest:sub(#words + 1, #words + 1):find("[0-9A-Za-z\128-\255]")
+end
+
+-- Whether a keyword label ("{$Keywords.RecipeSpell}:") follows at `at`,
+-- past spaces and formats: a new part of the text, which the game sets off
+-- with the picture before it ("12{!Icons.Clock} Recipe: Brew...").
+local function label_after(source, at)
+    local rest = source:sub(at)
+    repeat
+        local before = rest
+        rest = rest:gsub("^" .. SPACE .. "+", ""):gsub("^{#[^{}]*}", "")
+    until rest == before
+    local after = rest:match("^{%$Keywords%.[^{}]*}()")
+    if not after then
+        return false
+    end
+    return rest:sub(after):gsub("^{#[^{}]*}", ""):sub(1, 1) == ":"
 end
 
 local function replace_braces(source, resolve)
@@ -71,6 +89,9 @@ local function replace_braces(source, resolve)
             -- spaces of its own.
             if kind == "var" then
                 return words
+            end
+            if kind == "icon" and label_after(source, after) then
+                return " " .. words .. ", "
             end
             return " " .. words .. " "
         end
@@ -118,6 +139,28 @@ local function break_lines(source)
     end))
 end
 
+-- Letters: ASCII and the bytes of UTF-8 letters.
+local LETTERS = "A-Za-z\128-\255"
+
+-- A word written with an optional ending in brackets, as the game writes a
+-- count it does not pluralize ("3 Boon(s)", "Begegnung(en)") or a choice of
+-- words ("God(dess)"). After a number, the language's plural form for it
+-- decides: its "one" form is the word alone, any other takes the ending.
+-- With no number, the ending is joined on. (Not right for an ending that
+-- replaces the word's own, as Portuguese "região(ões)".)
+local function settle_endings(source)
+    return (source:gsub("()([" .. LETTERS .. "]+)%(([" .. LETTERS .. "]+)%)", function(at, word, ending)
+        local n = source:sub(1, at - 1):match("([0-9]+) $")
+        if n then
+            local language = locale.language()
+            if plural.forms(language)[plural.form(language, tonumber(n))] == "one" then
+                return word
+            end
+        end
+        return word .. ending
+    end))
+end
+
 function text.clean(source, resolve)
     if source == nil then
         return ""
@@ -139,6 +182,7 @@ function text.clean(source, resolve)
     source = source:gsub(" ([.,;:!?%)%]])", "%1")
     source = source:gsub("([%(%[]) ", "%1")
     source = source:gsub("^ ", ""):gsub(" $", "")
+    source = settle_endings(source)
     if not source:find("[0-9A-Za-z\128-\255]") then
         return ""
     end

@@ -125,6 +125,11 @@ ui.TEXT = {
     BountyBoard_ClearMessageStreaks = { "current streak: {$TempTextData.CurrentStreak}        best streak: {$TempTextData.BestStreak}" },
     StarDust = { "Star Dust" },
     MetaCurrency = { "Bones" },
+    WorldUpgradeScreen_Critical = { "INCANTATIONS" },
+    WorldUpgradeScreen_Hidden = { "SECRETS" },
+    SpellA = { "Fated Intervention", "Beseech the Three Fates." },
+    SpellB = { "Doomed Beckoning", "Beseech Moros." },
+    PlantFMoly = { "Moly" },
 }
 
 -- The game's Confirm and Cancel controls: Enter and Escape, A and B; and
@@ -1050,6 +1055,38 @@ function ui.open_bounty_board(sim)
     end
     G.ActiveScreens.BountyBoard = screen
     G.ActiveScreenOrder[#G.ActiveScreenOrder + 1] = "BountyBoard"
+    return screen
+end
+
+-- The cauldron on its first tab of three, the third not yet shown (no
+-- tab button): one incantation for sale, one owned.
+function ui.open_ghost_admin(sim)
+    local G = sim.G
+    local items = { { Name = "SpellA", Cost = { PlantFMoly = 3 } }, { Name = "SpellB" } }
+    G.WorldUpgradeData = { SpellA = items[1], SpellB = items[2] }
+    G.HasResources = function()
+        return true
+    end
+    local screen = { Name = "GhostAdmin", KeepOpen = true, ItemsPerPage = 5, ScrollOffset = 0, NumItems = 2,
+        ActiveCategoryIndex = 1, AvailableItems = { items[1] }, PurchasedItems = { items[2] }, ButtonIds = {},
+        ItemCategories = { { Name = "WorldUpgradeScreen_Critical" }, { Name = "WorldUpgradeScreen_Hidden" },
+            { Name = "WorldUpgradeScreen_Later" } },
+        Components = {
+            Category1 = { Id = 9601, OnPressedFunctionName = "GhostAdminSelectCategory", X = 100, Y = 50 },
+            Category2 = { Id = 9602, OnPressedFunctionName = "GhostAdminSelectCategory", X = 200, Y = 50 },
+            CloseButton = { Id = 9603, OnPressedFunctionName = "CloseGhostAdminScreen", X = 1700, Y = 1000 },
+        } }
+    G.CreateTextBox({ Id = 9603, Text = "Menu_Exit" })
+    for i, data in ipairs(items) do
+        local button = { Id = 9610 + i, Data = data, Purchased = i == 2 or nil, Screen = screen, X = 100, Y = 100 * i,
+            OnPressedFunctionName = i == 1 and "HandleGhostAdminPurchase" or nil,
+            OnMouseOverFunctionName = "MouseOverGhostAdminItem" }
+        screen.Components[data.Name .. "Button"] = button
+        screen.ButtonIds[#screen.ButtonIds + 1] = button.Id
+    end
+    G.MouseOverGhostAdminItem = function() end
+    G.ActiveScreens.GhostAdmin = screen
+    G.ActiveScreenOrder[#G.ActiveScreenOrder + 1] = "GhostAdmin"
     return screen
 end
 

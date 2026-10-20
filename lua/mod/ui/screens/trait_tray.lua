@@ -46,7 +46,9 @@ local TRAIT_TABS = { TraitTrayShowTraits = true, TraitTrayShowOverflowTraits = t
 local switching = tabs.switching(adapter.name, { "TraitTrayScreenShowCategory" })
 adapter.load = switching.load
 adapter.ready = switching.ready
-adapter.tab = tabs.tab
+function adapter.tab(screen)
+    return tabs.tab(screen)
+end
 
 local function trait_tab(screen)
     local category = (screen.ItemCategories or {})[screen.ActiveCategoryIndex]

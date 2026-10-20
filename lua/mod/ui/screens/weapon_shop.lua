@@ -32,7 +32,9 @@ local switching = tabs.switching(adapter.name,
     { "WeaponShopScreenSelectCategory", "WeaponShopScreenNextCategory", "WeaponShopScreenPrevCategory" })
 adapter.load = switching.load
 adapter.ready = switching.ready
-adapter.tab = tabs.tab
+function adapter.tab(screen)
+    return tabs.tab(screen)
+end
 
 local function shown(screen, key)
     local component = (screen.Components or {})[key]

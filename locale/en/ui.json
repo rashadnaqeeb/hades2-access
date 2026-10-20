@@ -54,5 +54,6 @@
   "trial.region": "region: {name}",
   "trial.weapon": "weapon: {name}",
   "trial.keepsake": "keepsake: {name}",
-  "trial.reward": "reward: {reward}"
+  "trial.reward": "reward: {reward}",
+  "state.cast": "cast"
 }

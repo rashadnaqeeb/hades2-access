@@ -42,6 +42,7 @@ The players already know the game in their language. Wherever a mod string names
   - ru, uk: one (1, 21, 31...), few (2 to 4, 22 to 24...), many (5 to 20, 25...): `{n|дар|дара|даров}`.
   - pl: one (only 1), few (2 to 4, 22 to 24...), many (the rest).
   - ja, ko, zh-CN, zh-TW: one form: `{n|個}`, or a counter word if the language uses one.
+- The game's own text writes some counts with an optional ending, `3 Boon(s)`, and the mod settles these when it speaks them (`core.text`): after a number, the "one" form is the word alone and any other form takes the ending; with no number, the ending is joined on. That is right where the ending is added to the word (English, French, Spanish, German, Polish, Turkish, Russian's feminine "(а)"), not where it replaces the word's own: Portuguese `região(ões)` becomes "regiãoões". Check this when translating into Portuguese.
 
 ## Punctuation
 
