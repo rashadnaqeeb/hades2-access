@@ -18,9 +18,10 @@
 -- - weapons and familiars: the Crossroads' stands;
 -- - exits: doors, Chaos gates, the Rift's ship wheels and Tartarus's
 --   chamber mover, the Crossroads' run doors and passages.
--- Enemies are never listed. Each column keeps one order the player can
--- learn, not the distance: by rank (what matters more comes first, junk
--- last), then by object id. The garden is in the game's plot order.
+-- Enemies are never listed, nor what the game holds locked: exits until
+-- it unlocks them, loot while an enemy blocks it. Each column keeps one
+-- order the player can learn, not the distance: by rank (what matters
+-- more comes first, junk last), then by object id. The garden is in the game's plot order.
 --
 -- A thing is named by the game's text for its internal name (or genus);
 -- else, for Skelly's trophies, by the banner the game shows when each is
@@ -317,6 +318,36 @@ local function room()
     return type(run) == "table" and type(run.CurrentRoom) == "table" and run.CurrentRoom or nil
 end
 
+-- Whether a door or wheel is unlocked, by the game's own checks before
+-- using one (AttemptUseDoor): unlocked, every encounter done and nothing
+-- the room requires left. A door that asks something she lacks (a Chaos
+-- gate's health) is not locked: it shows, as it does on screen.
+local function door_open(door, current)
+    if not door.ReadyToUse then
+        return false
+    end
+    local exits_ready = global("CheckRoomExitsReady")
+    local ok, ready = pcall(exits_ready or function() return true end, current)
+    return ok and ready == true
+end
+
+-- Whether loot is out of reach for now: while any enemy that blocks it is
+-- alive, the game refuses it (BlockedLootInteractionText, as GetUseText).
+local function loot_blocked(object, current, blocking)
+    return blocking and type(object) == "table" and object.BlockedLootInteractionText ~= nil
+        and not current.AlwaysAllowLootInteraction
+end
+
+local function enemies_block_loot()
+    local enemies = global("ActiveEnemies")
+    for _, enemy in pairs(type(enemies) == "table" and enemies or {}) do
+        if type(enemy) == "table" and enemy.BlocksLootInteraction then
+            return true
+        end
+    end
+    return false
+end
+
 local function map_state()
     local state = global("MapState")
     return type(state) == "table" and state or {}
@@ -402,23 +433,31 @@ function things.gather()
     local current = room() or {}
     local required = type(state.RoomRequiredObjects) == "table" and state.RoomRequiredObjects or {}
 
-    -- Exits: the room's doors, then the Chaos gate.
+    -- Exits: the room's doors, then the Chaos gate, only once the game
+    -- would let her through.
     for id, door in pairs(type(state.OfferedExitDoors) == "table" and state.OfferedExitDoors or {}) do
         if type(door) == "table" then
-            add("exits", id, door_name(door), not door.ReadyToUse and message.t("state.locked") or nil,
-                door.Name == "SecretDoor" and 2 or 1)
+            placed[id] = true
+            if door_open(door, current) then
+                add("exits", id, door_name(door), nil, door.Name == "SecretDoor" and 2 or 1)
+            end
         end
     end
     for id, wheel in pairs(type(state.ShipWheels) == "table" and state.ShipWheels or {}) do
         if type(wheel) == "table" and not placed[id] then
-            add("exits", id, reward_name(wheel.ChosenRewardType, wheel.ForceLootName), nil, 1)
+            placed[id] = true
+            if door_open(wheel, current) and useable(id) then
+                add("exits", id, reward_name(wheel.ChosenRewardType, wheel.ForceLootName), nil, 1)
+            end
         end
     end
 
-    -- Rewards.
+    -- Rewards, those the game would let her take now.
+    local blocking = enemies_block_loot()
     local loot = global("LootObjects")
     for id, item in pairs(type(loot) == "table" and loot or {}) do
-        if type(item) == "table" and call("IsAlive", { Id = id }) and useable(id) then
+        if type(item) == "table" and call("IsAlive", { Id = id }) and useable(id)
+            and not loot_blocked(item, current, blocking) then
             add("rewards", id, name_of(item), nil, required[id] and REWARD_RANK.required or REWARD_RANK.loot)
         end
     end
@@ -493,7 +532,9 @@ function things.gather()
         and game_state.WorldUpgrades or {}
     local spots = false
     for _, spot in ipairs(DORA_SPOTS) do
-        if call("GetLocation", { Id = spot.id }) and (not spot.upgrade or upgrades[spot.upgrade]) then
+        -- The game gives an empty location, not nil, for an id not on the map.
+        local at = call("GetLocation", { Id = spot.id })
+        if type(at) == "table" and at.X and (not spot.upgrade or upgrades[spot.upgrade]) then
             spots = true
             add("cosmetics", spot.id, game_name(DORA), cosmetics_area(spot.category), spot.category)
         end
@@ -540,7 +581,9 @@ function things.gather()
             if EXIT_FUNCTIONS[fn] or EXIT_NAMES[object.Name] then
                 add("exits", id, hub_exit_name(object) or name_of(object), nil, EXIT_RANKS[fn] or 1)
             elseif consumable(object) then
-                add("rewards", id, name_of(object), nil, drop_rank(object, required[id]))
+                if not loot_blocked(object, current, blocking) then
+                    add("rewards", id, name_of(object), nil, drop_rank(object, required[id]))
+                end
             elseif HARVEST[object.Name] then
                 add("rewards", id, name_of(object), nil, REWARD_RANK.gathering)
             elseif REWARD_NAMES[object.Name] then

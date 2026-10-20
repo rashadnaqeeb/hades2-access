@@ -57,8 +57,9 @@ local function room(sim, extra)
         return sim.groups[args.Name] or {}
     end
     G.GetLocation = function(args)
+        -- As the game: an empty location for an id not on the map.
         local p = at[args.Id]
-        return p and { X = p.X, Y = p.Y }
+        return p and { X = p.X, Y = p.Y } or {}
     end
     G.GetDistance = function(args)
         local a, b = at[args.Id], at[args.DestinationId]
@@ -122,11 +123,9 @@ test("columns go left to right in a fixed order, empty ones skipped, enemies and
     press(sim, "Right")
     eq(said(sim), "! NPCs, Hecate", "from the bottom of a longer column")
     press(sim, "Right")
-    eq(said(sim), "! Exits, Zeus, locked, 1 of 2")
-    press(sim, "Down")
-    eq(said(sim), "! Pom of Power, miniboss, 2 of 2")
+    eq(said(sim), "! Exits, Pom of Power, miniboss", "the locked door is left out")
     press(sim, "Right")
-    eq(said(sim), "! Pom of Power, miniboss, 2 of 2", "exits are last")
+    eq(said(sim), "! Exits, Pom of Power, miniboss", "exits are last")
 end)
 
 test("d-pad down opens the list, and then moves down in it", function()
@@ -406,5 +405,33 @@ test("Melinoë stands where the pathfinder's walk ends", function()
     press(sim, "Return")
     local first = ui.last_call(sim, "Teleport")
     eq(string.format("%.0f %.0f", first.OffsetX, first.OffsetY), "30 230")
+    eq(said(sim), "! Fountain")
+end)
+
+test("stands on a floor trap come after those clear of it", function()
+    local sim = setup()
+    room(sim)
+    -- The first spot, toward the hero from the fountain, is on lava.
+    sim.G.IsLocationBlocked = function(args)
+        local at = sim.at[args.Id]
+        return args.CheckUnits == true and math.abs(at.X) < 1 and math.abs(at.Y - 220) < 1
+    end
+    press(sim, "M")
+    sim.host.tick(0.016, 0)
+    press(sim, "Return")
+    local first = ui.last_call(sim, "Teleport")
+    ok(not (math.abs(first.OffsetX) < 1 and math.abs(first.OffsetY - 220) < 1), "landed clear of it")
+    eq(said(sim), "! Fountain")
+end)
+
+test("a thing amid floor traps is reached from a trap", function()
+    local sim = setup()
+    room(sim)
+    sim.G.IsLocationBlocked = function(args)
+        return args.CheckUnits == true
+    end
+    press(sim, "M")
+    sim.host.tick(0.016, 0)
+    press(sim, "Return")
     eq(said(sim), "! Fountain")
 end)

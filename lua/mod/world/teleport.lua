@@ -20,8 +20,15 @@
 -- gives up leaves her on the spot. After each move the game gets a moment
 -- to pick the use target; the first stand where the thing becomes it is
 -- kept. A thing that cannot be used (an urn) is reached at the first stand.
--- If the thing never becomes the use target within MAX_TRIES stands, the
+-- If the thing never becomes the use target within the stands tried, the
 -- player stands at the first.
+--
+-- Floor traps: stands clear of the floor traps (lava tiles, oil, spike
+-- pads, brambles, steam vents; anything blocking once units count, by its
+-- outline) are tried first, then those on them, so a thing lying in lava
+-- is still reached, from the lava beside it, as walking in would.
+-- Attacks and lit fuses are not avoided: they move or go off within
+-- moments, and would strike her standing just outside them too.
 --
 -- Gateways: a few places track where the player is by the player crossing
 -- a gateway, a distance trigger on a group of points, rather than by where
@@ -90,6 +97,14 @@ local function free(hero, x, y)
     local ok = not IsLocationBlocked({ Id = probe }) and IsLocationValid({ Id = hero, DestinationId = probe }) == true
     Destroy({ Id = probe })
     return ok
+end
+
+-- Whether a point is on a floor trap: blocked once units count.
+local function on_trap(x, y)
+    local probe = SpawnObstacle({ Name = "BlankObstacle", Group = "Standing", LocationX = x, LocationY = y })
+    local blocked = IsLocationBlocked({ Id = probe, CheckUnits = true }) == true
+    Destroy({ Id = probe })
+    return blocked
 end
 
 -- Free stand spots around the thing, best first, at most `limit`.
@@ -217,14 +232,14 @@ local function stand(hero, spot)
     return spot, true
 end
 
--- The stands for the free spots she could walk to, in order, each once, at
--- most `limit`.
+-- The stands for the free spots she could walk to, each once: those clear
+-- of floor traps in order, then those on them, at most `limit` of each.
 local function stands(hero, found, limit)
-    local kept, asked = {}, 0
+    local clear, trapped, asked = {}, {}, 0
     local seen = {}
     local started = native.clock()
     for _, spot in ipairs(found) do
-        if #kept >= limit then
+        if #clear >= limit then
             break
         end
         local at, was_asked = stand(hero, spot)
@@ -232,14 +247,20 @@ local function stands(hero, found, limit)
         local key = at and (tostring(at.X) .. "," .. tostring(at.Y))
         if at and not seen[key] then
             seen[key] = true
-            kept[#kept + 1] = at
+            local list = on_trap(at.X, at.Y) and trapped or clear
+            if #list < limit then
+                list[#list + 1] = at
+            end
         end
     end
     if asked > 0 then
-        log.info("teleport: %d stands from %d spots, %d paths in %.1f ms", #kept, #found, asked,
-            (native.clock() - started) * 1000)
+        log.info("teleport: %d stands and %d on traps from %d spots, %d paths in %.1f ms", #clear, #trapped,
+            #found, asked, (native.clock() - started) * 1000)
     end
-    return kept
+    for _, at in ipairs(trapped) do
+        clear[#clear + 1] = at
+    end
+    return clear
 end
 
 -- Moves the player beside the thing, in a game thread (the game must get

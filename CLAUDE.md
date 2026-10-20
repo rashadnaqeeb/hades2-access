@@ -120,3 +120,4 @@ History, spike results, the framework plan and the reasons behind decisions are 
 
 - A missed `dispose` step shows up as doubled speech or audio after a reload. In the native core, that means a thread or effect its `shutdown` leaves running.
 - Game sound events must be loaded everywhere they play.
+- A script error while a room loads shows as "Corrupted Save Data", offering to restore a backup (which can roll the save back days). The save file is usually fine: dismiss it with Cancel, never OK. Forcing a room out of its route (`scripts/spikes/goto-room.lua`) can cause one.
