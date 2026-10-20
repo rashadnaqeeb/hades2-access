@@ -40,5 +40,6 @@
   "arcana.grasp": "{n} Grasp",
   "arcana.grasp_total": "{used} of {max} Grasp",
   "arcana.set": "Set {n}",
-  "arcana.insights": "Insights, {amount}"
+  "arcana.insights": "Insights, {amount}",
+  "state.unaffordable": "can't afford"
 }

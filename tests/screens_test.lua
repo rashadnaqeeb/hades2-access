@@ -24,8 +24,8 @@ test("the fallback speaks the panel a hover fills", function()
             G.ModifyTextBox({ Id = 40, Text = "ZeusCast", UseDescription = true })
         end
     end
-    G.ActiveScreens.WeaponShop = {
-        Name = "WeaponShop",
+    G.ActiveScreens.GhostAdmin = {
+        Name = "GhostAdmin",
         KeepOpen = true,
         Components = {
             TitleText = { Id = 39, X = 0, Y = 0 },
@@ -34,7 +34,7 @@ test("the fallback speaks the panel a hover fills", function()
             InfoBoxDescription = { Id = 40, X = 500, Y = 500 },
         },
     }
-    G.ActiveScreenOrder[1] = "WeaponShop"
+    G.ActiveScreenOrder[1] = "GhostAdmin"
     G.ModifyTextBox({ Id = 39, Text = "MenuTitle" })
     G.CreateTextBox({ Id = 30, Text = "Boon_Rare" })
     G.CreateTextBox({ Id = 31, Text = "Boon_Common" })

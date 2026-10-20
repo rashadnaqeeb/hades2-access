@@ -10,15 +10,16 @@ local function global(name)
     return rawget(_G, name)
 end
 
--- The game's short name for a resource: its CostTextId ("Gold" for Money)
--- when it has one, else its own entry.
+-- The game's name for a resource, in full: its short name (CostTextId,
+-- "N·mare" for Nightmare) is cut to fit on screen, so it is only the last
+-- resort.
 function resources.name(resource)
+    if gametext.has(resource) then
+        return message.game(resource)
+    end
     local data = (global("ResourceData") or {})[resource]
     local short = type(data) == "table" and data.CostTextId or nil
-    if type(short) == "string" and gametext.has(short) then
-        return message.game(short)
-    end
-    return message.game(resource)
+    return message.game(type(short) == "string" and short or resource)
 end
 
 -- A price: each resource's amount and name ("150 Gold, 1 Ashes"), in name

@@ -397,3 +397,11 @@ Enemies are not listed. Things the player can salute but not use are listed wher
 - `state.price` and pricing moved to `mod.resources`, shared with the world's wares.
 - The resolver now drops an icon whose words are the entry being read, for keywords as well as icons: the Death Defiance keyword's own name is "{!Icons.ExtraChance} Death Defiance", and naming that icon had made it "Death Defiance Death Defiance". Icons named: `ExtraChanceCat`, `ManaCrystal` ("Grasp", the mod's word: the game has no entry for it alone), `ReRoll` and `ReRollAlt` (Change of Fate), `CardUpgradePoints` (Moon Dust). The cleaner drops spaces inside brackets ("[11 Moon Dust]").
 - Not testable on this save: unrevealed and locked cards, buying Grasp, picking a card up to swap (the game's Attack3 control, Triangle), which reads "picked up".
+
+### 2026-10-20: the Silver Pool
+
+- The Silver Pool (WeaponShop) has the boon tray's tabs (ItemCategories, MenuLeft and MenuRight, a switch that waits), so the tab reading and the hold while switching moved to `mod.ui.tabs`, which both use.
+- A tab's wares are one list beside the buttons, those for sale first, then those bought ("owned"), each read from the info panel hovering fills, else from its own text and tooltips. The game shows six at a time; landing on a ware on another page sets `ScrollOffset` and calls the game's `WeaponShopUpdateVisibility`, as its scroll buttons do. A ware for sale says its price and "can't afford" when the player lacks it. The tab, page, scroll and pin buttons are left out.
+- A ware's tooltips draw only its stat line's name ("Attack Speed:"); the value is the same entry's description, read with it.
+- Prices now use each resource's full name: the game's short names (`CostTextId`) are cut to fit, such as "N·mare" for Nightmare. Money reads "Gold Crowns".
+- Gathering tool upgrades yield "+1" of an element, drawn as `{!Icons.FireBoonAlt}` and its Air, Earth and Water siblings: named as the elements.

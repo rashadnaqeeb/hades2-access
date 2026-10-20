@@ -35,49 +35,18 @@ local fallback = require("mod.ui.screens.fallback")
 local game = require("mod.ui.game")
 local info = require("mod.ui.info")
 local message = require("core.message")
+local tabs = require("mod.ui.tabs")
 local textboxes = require("mod.textboxes")
 
 local adapter = { name = "TraitTrayScreen" }
 
--- The instance key of a tray switching tabs, or nil.
-local switching = nil
-
 -- The tabs that show the hero's traits, with the HUD's components.
 local TRAIT_TABS = { TraitTrayShowTraits = true, TraitTrayShowOverflowTraits = true }
 
-function adapter.load(host)
-    switching = nil
-    host.wrap("TraitTrayScreenShowCategory", {
-        before = function(screen)
-            switching = game.instance_key(adapter.name, screen)
-        end,
-        after = function()
-            switching = nil
-        end,
-    })
-end
-
-function adapter.ready(screen)
-    return screen.KeepOpen == true and switching ~= game.instance_key(adapter.name, screen)
-end
-
-function adapter.tab(screen)
-    local categories = type(screen.ItemCategories) == "table" and screen.ItemCategories or {}
-    local category = categories[screen.ActiveCategoryIndex]
-    if type(category) ~= "table" then
-        return nil
-    end
-    local index, count = 0, 0
-    for i, other in ipairs(categories) do
-        if not other.Locked then
-            count = count + 1
-            if i == screen.ActiveCategoryIndex then
-                index = count
-            end
-        end
-    end
-    return { key = category.Name, label = message.game(category.Name), index = index, count = count }
-end
+local switching = tabs.switching(adapter.name, { "TraitTrayScreenShowCategory" })
+adapter.load = switching.load
+adapter.ready = switching.ready
+adapter.tab = tabs.tab
 
 local function trait_tab(screen)
     local category = (screen.ItemCategories or {})[screen.ActiveCategoryIndex]

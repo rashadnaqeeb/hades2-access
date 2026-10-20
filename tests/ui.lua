@@ -95,6 +95,13 @@ ui.TEXT = {
     CardUpgradePoints = { "Moon Dust" },
     MetaUpgradeMem_UpgradeMode = { "{CF} INSIGHTS" },
     MetaUpgradeMem_ExitUpgradeMode = { "{CF} RETURN" },
+    WeaponShop_Weapons = { "Nocturnal Arms" },
+    WeaponShop_Tools = { "Gathering Tools" },
+    WeaponPointsRare = { "Nightmare" },
+    WeaponPointsRare_Short = { "N·mare" },
+    WareA = { "Witch's Staff", "A staff." },
+    WareB = { "Sister Blades", "Blades." },
+    WareC = { "Umbral Flames", "Flames." },
 }
 
 -- The game's Confirm and Cancel controls: Enter and Escape, A and B; and
@@ -791,6 +798,57 @@ function ui.open_altar(sim, view)
     select(screen, screen.Components["1_1MetaUpgrade"])
     G.ActiveScreens[screen.Name] = screen
     G.ActiveScreenOrder[#G.ActiveScreenOrder + 1] = screen.Name
+    return screen
+end
+
+-- The Silver Pool on its first tab (of two): seven wares, six a page, the
+-- first two for sale (the second too dear), the rest bought.
+function ui.open_weapon_shop(sim)
+    local G = sim.G
+    local screen = { Name = "WeaponShop", KeepOpen = true, ActiveCategoryIndex = 1, ItemsPerPage = 6,
+        ScrollOffset = 0, NumItems = 7, Components = {},
+        ItemCategories = { { Name = "WeaponShop_Weapons" }, { Name = "WeaponShop_Tools" } } }
+    G.HasResources = function(cost)
+        return (cost.WeaponPointsRare or 0) <= 2
+    end
+    G.ResourceData = { WeaponPointsRare = { CostTextId = "WeaponPointsRare_Short" } }
+    G.WeaponShopUpdateVisibility = function(live)
+        sim.calls[#sim.calls + 1] = { name = "WeaponShopUpdateVisibility", args = live.ScrollOffset }
+    end
+    local next_id = 7000
+    local function part(key, fields)
+        next_id = next_id + 1
+        local component = fields or {}
+        component.Id = next_id
+        screen.Components[key] = component
+        return component
+    end
+    for _, key in ipairs({ "InfoBoxName", "InfoBoxRarity", "InfoBoxDescription", "InfoBoxStatLineLeft",
+        "InfoBoxStatLineRight", "InfoBoxFlavor" }) do
+        G.CreateTextBox({ Id = part(key).Id, Text = " " })
+    end
+    local names = { "WareA", "WareB", "WareC", "WareA", "WareB", "WareC", "WareA" }
+    for i, ware in ipairs(names) do
+        local data = { Name = ware, Cost = { WeaponPointsRare = i == 2 and 5 or 2 } }
+        local button = part("PurchaseButton" .. i, { Data = data, Index = i, Screen = screen, Purchased = i > 2 or nil,
+            OnPressedFunctionName = i <= 2 and "HandleWeaponShopPurchase" or nil,
+            OnMouseOverFunctionName = "MouseOverWeaponShopItem", X = 100, Y = 100 * i })
+        G.CreateTextBox({ Id = button.Id, Text = ware })
+        G.CreateTextBox({ Id = button.Id, Text = ware, UseDescription = true, Color = { 0, 0, 0, 0 } })
+    end
+    G.MouseOverWeaponShopItem = function(button)
+        local parts = screen.Components
+        screen.SelectedItem = button
+        G.ModifyTextBox({ Id = parts.InfoBoxName.Id, Text = button.Data.Name, FadeTarget = 1 })
+        G.ModifyTextBox({ Id = parts.InfoBoxDescription.Id, Text = button.Data.Name, UseDescription = true,
+            FadeTarget = 1 })
+    end
+    G.CreateTextBox({ Id = part("CloseButton", { OnPressedFunctionName = "CloseWeaponShopScreen", X = 1700,
+        Y = 1000 }).Id, Text = "Menu_Exit" })
+    part("ScrollRight", { OnPressedFunctionName = "WeaponShopScreenNextCategory", X = 1650, Y = 1000 })
+    G.CreateTextBox({ Id = screen.Components.ScrollRight.Id, Text = "Menu_NextCategory" })
+    G.ActiveScreens.WeaponShop = screen
+    G.ActiveScreenOrder[#G.ActiveScreenOrder + 1] = "WeaponShop"
     return screen
 end
 
