@@ -158,7 +158,7 @@ function arcana.card_state(button)
     if button.CardState == "LOCKED" then
         return message.t("state.locked")
     elseif button.CardState == "UNLOCKED" then
-        return message.t(card_state(button.CardName).Equipped and "arcana.active" or "arcana.inactive")
+        return message.t(card_state(button.CardName).Equipped and "state.active" or "state.inactive")
     end
     return nil
 end

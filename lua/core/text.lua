@@ -29,11 +29,26 @@ local NBSP = "\194\160"
 
 local SIGILS = { ["$"] = "var", ["!"] = "icon", ["^"] = "include" }
 
+-- Whether the text at `at` (past spaces and formats) starts with `words`
+-- as a whole: an icon drawn before its own name ("{!Icons.ManaCrystal}
+-- Grasp") is not named twice.
+local function named_after(source, at, words)
+    if words == "" then
+        return false
+    end
+    local rest = source:sub(at)
+    repeat
+        local before = rest
+        rest = rest:gsub("^" .. SPACE .. "+", ""):gsub("^{#[^{}]*}", "")
+    until rest == before
+    return rest:sub(1, #words) == words and not rest:sub(#words + 1, #words + 1):find("[0-9A-Za-z\128-\255]")
+end
+
 local function replace_braces(source, resolve)
     -- A bracketed label before a keyword is the word to show for it, as in
     -- "[Elenden Trödler]{$Keywords.Broker}".
     source = source:gsub("%[([^%[%]\\]+)%]{%$Keywords%.[^{}]*}", "%1")
-    return (source:gsub("{([#$!^]?)([^{}]*)}", function(sigil, body)
+    return (source:gsub("{([#$!^]?)([^{}]*)}()", function(sigil, body, after)
         if sigil == "#" then
             return ""
         end
@@ -47,6 +62,9 @@ local function replace_braces(source, resolve)
             end
         end
         local words = resolve and resolve(kind, body)
+        if kind == "icon" and type(words) == "string" and named_after(source, after, words) then
+            return ""
+        end
         if type(words) == "string" then
             -- A value stands in the sentence as written ("50%", "Omega-
             -- Blitz"); an icon or glyph replaces a picture, so it gets

@@ -34,12 +34,18 @@
   "state.price": "{n} {resource}",
   "state.current": "current",
   "arcana.hidden": "Unrevealed",
-  "arcana.active": "active",
-  "arcana.inactive": "inactive",
   "arcana.picked_up": "picked up",
   "arcana.grasp": "{n} Grasp",
   "arcana.grasp_total": "{used} of {max} Grasp",
   "arcana.set": "Set {n}",
   "arcana.insights": "Insights, {amount}",
-  "state.unaffordable": "can't afford"
+  "state.unaffordable": "can't afford",
+  "state.active": "active",
+  "state.inactive": "inactive",
+  "oath.rank": "rank {n} of {max}",
+  "oath.increase": "Increase",
+  "oath.decrease": "Decrease",
+  "oath.fear_up": "+{n} Fear",
+  "oath.fear_down": "-{n} Fear",
+  "oath.maxed": "maxed"
 }

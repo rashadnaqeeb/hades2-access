@@ -102,6 +102,11 @@ ui.TEXT = {
     WareA = { "Witch's Staff", "A staff." },
     WareB = { "Sister Blades", "Blades." },
     WareC = { "Umbral Flames", "Flames." },
+    VowA = { "Vow of Pain", "Foes deal +{$MetaUpgradeData.VowA.DisplayValue}% damage." },
+    VowB = { "Vow of Wards", "Foes have Barrier." },
+    ShrineLevel0 = { "Inactive" },
+    ShrinePoints = { "Fear" },
+    ShrineScreen_ActivePoints = { "{$GameState.SpentShrinePointsCache}{!Icons.ShrinePoint}" },
 }
 
 -- The game's Confirm and Cancel controls: Enter and Escape, A and B; and
@@ -849,6 +854,95 @@ function ui.open_weapon_shop(sim)
     G.CreateTextBox({ Id = screen.Components.ScrollRight.Id, Text = "Menu_NextCategory" })
     G.ActiveScreens.WeaponShop = screen
     G.ActiveScreenOrder[#G.ActiveScreenOrder + 1] = "WeaponShop"
+    return screen
+end
+
+-- The Oath of the Unseen with two vows: Pain at rank 1 of 3 (1, 1 and 2
+-- Fear a rank) and Wards at 0 of 2 (1 and 2 Fear).
+function ui.open_shrine(sim)
+    local G = sim.G
+    local vows = {
+        { Name = "VowA", InactiveChangeValue = 1,
+            Ranks = { { Points = 1, ChangeValue = 1.1 }, { Points = 1, ChangeValue = 1.2 }, { Points = 2, ChangeValue = 1.4 } } },
+        { Name = "VowB", Ranks = { { Points = 1 }, { Points = 2 } } },
+    }
+    G.GameState.ShrineUpgrades = { VowA = 1 }
+    G.MetaUpgradeData = { VowA = vows[1], VowB = vows[2] }
+    G.ProcessSimpleExtractValues = function(data)
+        data.DisplayValue = math.floor(((data.ChangeValue or 1) - 1) * 100 + 0.5)
+    end
+    -- As ShrineUpgradeExtractValues, after each change.
+    local function extract()
+        for _, vow in ipairs(vows) do
+            local rank = G.GameState.ShrineUpgrades[vow.Name] or 0
+            vow.ChangeValue = rank >= 1 and vow.Ranks[rank].ChangeValue or vow.InactiveChangeValue
+            G.ProcessSimpleExtractValues(vow)
+        end
+    end
+    extract()
+    local function total()
+        local sum = 0
+        for _, vow in ipairs(vows) do
+            for rank = 1, G.GameState.ShrineUpgrades[vow.Name] or 0 do
+                sum = sum + vow.Ranks[rank].Points
+            end
+        end
+        G.GameState.SpentShrinePointsCache = sum
+        return sum
+    end
+    total()
+    G.GetShrineUpgradeMaxRank = function(data)
+        return #data.Ranks
+    end
+    local screen = { Name = "Shrine", KeepOpen = true, NumItems = 2, Components = {} }
+    local next_id = 8000
+    local function part(key, fields)
+        next_id = next_id + 1
+        local component = fields or {}
+        component.Id = next_id
+        screen.Components[key] = component
+        return component
+    end
+    G.CreateTextBox({ Id = part("InfoBoxDescription").Id, Text = " " })
+    G.CreateTextBox({ Id = part("ActiveShrinePoints", { X = 100, Y = 800 }).Id, Text = "ShrineScreen_ActivePoints" })
+    part("RankDown", { OnPressedFunctionName = "ShrineScreenRankDown" })
+    part("RankUp", { OnPressedFunctionName = "ShrineScreenRankUp" })
+    G.CreateTextBox({ Id = part("CloseButton", { OnPressedFunctionName = "CloseShrineUpgradeScreen", X = 1700,
+        Y = 1000 }).Id, Text = "Menu_Exit" })
+    for i, vow in ipairs(vows) do
+        local button = part("ItemButton" .. i, { Data = vow, Screen = screen, X = 100 * i, Y = 100,
+            OnPressedFunctionName = "ShrineScreenRankUp", OnMouseOverFunctionName = "ShrineScreenMouseOverItem" })
+        G.CreateTextBox({ Id = button.Id, Text = vow.Name, UseDescription = true, Color = { 0, 0, 0, 0 } })
+    end
+    local function refresh()
+        total()
+        extract()
+        G.ModifyTextBox({ Id = screen.Components.ActiveShrinePoints.Id, Text = "ShrineScreen_ActivePoints" })
+    end
+    G.ShrineScreenMouseOverItem = function(button)
+        screen.SelectedItem = button
+        G.ModifyTextBox({ Id = screen.Components.InfoBoxDescription.Id, Text = button.Data.Name, UseDescription = true,
+            FadeTarget = 1 })
+    end
+    G.ShrineScreenRankUp = function(live)
+        local name = live.SelectedItem.Data.Name
+        local rank = G.GameState.ShrineUpgrades[name] or 0
+        if rank < #live.SelectedItem.Data.Ranks then
+            G.GameState.ShrineUpgrades[name] = rank + 1
+        end
+        refresh()
+    end
+    G.ShrineScreenRankDown = function(live)
+        local name = live.SelectedItem.Data.Name
+        local rank = G.GameState.ShrineUpgrades[name] or 0
+        if rank > 0 then
+            G.GameState.ShrineUpgrades[name] = rank - 1
+        end
+        refresh()
+    end
+    G.ShrineScreenMouseOverItem(screen.Components.ItemButton1)
+    G.ActiveScreens.Shrine = screen
+    G.ActiveScreenOrder[#G.ActiveScreenOrder + 1] = "Shrine"
     return screen
 end
 

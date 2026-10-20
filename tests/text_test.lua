@@ -101,3 +101,15 @@ test("an icon's words inside brackets leave no space at the bracket", function()
         end)
     eq(result, "INSIGHTS [11 Moon Dust]")
 end)
+
+test("an icon drawn before its own name is not named twice", function()
+    local function resolve(kind, name)
+        if kind == "icon" then
+            return ({ ["Icons.ManaCrystal"] = "Grasp", ["Icons.Health"] = "Life" })[name]
+        end
+    end
+    eq(text.clean("100% of your {!Icons.ManaCrystal}{#MemFormatBold}Grasp {#Prev}for Arcana.", resolve),
+        "100% of your Grasp for Arcana.")
+    eq(text.clean("Restore 10{!Icons.Health}, Lifelong.", resolve), "Restore 10 Life, Lifelong.")
+    eq(text.clean("{!Icons.Health} Lifeless", resolve), "Life Lifeless")
+end)
