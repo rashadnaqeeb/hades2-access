@@ -107,6 +107,11 @@ ui.TEXT = {
     ShrineLevel0 = { "Inactive" },
     ShrinePoints = { "Fear" },
     ShrineScreen_ActivePoints = { "{$GameState.SpentShrinePointsCache}{!Icons.ShrinePoint}" },
+    DecorA = { "Charm, Avian", "Extra Decor: Beaked embellishment." },
+    DecorA_Flavor = { "", "The raven is a portent." },
+    DecorB = { "Dais, Stone", "Plain Decor: Stone platform." },
+    DecorC = { "Dais, Morbid", "Alt Decor: Chthonic platform." },
+    CosmeticsPoints = { "Kudos" },
 }
 
 -- The game's Confirm and Cancel controls: Enter and Escape, A and B; and
@@ -943,6 +948,60 @@ function ui.open_shrine(sim)
     G.ShrineScreenMouseOverItem(screen.Components.ItemButton1)
     G.ActiveScreens.Shrine = screen
     G.ActiveScreenOrder[#G.ActiveScreenOrder + 1] = "Shrine"
+    return screen
+end
+
+-- Dora's cosmetics, two a page: Charm, Avian for sale, then two daises
+-- bought, the stone one away and the morbid one placed.
+function ui.open_cosmetics(sim)
+    local G = sim.G
+    local items = {
+        { Name = "DecorA", Cost = { CosmeticsPoints = 450 } },
+        { Name = "DecorB", Removable = true, RotateOnly = true },
+        { Name = "DecorC", Removable = true, RotateOnly = true },
+    }
+    G.WorldUpgradeData = { DecorA = items[1], DecorB = items[2], DecorC = items[3] }
+    G.GameState.WorldUpgrades = { DecorC = true }
+    G.HasResources = function()
+        return true
+    end
+    local screen = { Name = "CosmeticsShop", KeepOpen = true, ItemsPerPage = 2, ScrollOffset = 0, NumItems = 3,
+        AvailableItems = { items[1] }, PurchasedItems = { items[2], items[3] }, Components = {}, ButtonIds = {} }
+    local next_id = 9000
+    local function part(key, fields)
+        next_id = next_id + 1
+        local component = fields or {}
+        component.Id = next_id
+        screen.Components[key] = component
+        return component
+    end
+    G.CreateTextBox({ Id = part("CloseButton", { OnPressedFunctionName = "CloseCosmeticsShopScreen", X = 1700,
+        Y = 1000, Data = { OnPressedFunctionName = "CloseCosmeticsShopScreen" } }).Id, Text = "Menu_Exit" })
+    -- As CosmeticShopUpdateVisibility: buttons for the page shown only.
+    G.CosmeticShopUpdateVisibility = function(live)
+        live.ButtonIds = {}
+        for index = live.ScrollOffset + 1, math.min(live.NumItems, live.ScrollOffset + live.ItemsPerPage) do
+            local purchased = index > #live.AvailableItems
+            local data = purchased and live.PurchasedItems[index - #live.AvailableItems] or live.AvailableItems[index]
+            local button = part(data.Name .. "Button", { Data = data, Purchased = purchased, Screen = live,
+                X = 100, Y = 100 * index, OnMouseOverFunctionName = "MouseOverGhostAdminItem" })
+            if not purchased then
+                button.OnPressedFunctionName = "HandleCosmeticShopPurchase"
+            elseif G.GameState.WorldUpgrades[data.Name] then
+                button.OnPressedFunctionName = "HandleCosmeticShopRemoval"
+            else
+                button.OnPressedFunctionName = "HandleCosmeticShopReAdd"
+            end
+            live.ButtonIds[#live.ButtonIds + 1] = button.Id
+        end
+        sim.calls[#sim.calls + 1] = { name = "CosmeticShopUpdateVisibility", args = live.ScrollOffset }
+    end
+    G.MouseOverGhostAdminItem = function(button)
+        screen.SelectedItem = button
+    end
+    G.CosmeticShopUpdateVisibility(screen)
+    G.ActiveScreens.CosmeticsShop = screen
+    G.ActiveScreenOrder[#G.ActiveScreenOrder + 1] = "CosmeticsShop"
     return screen
 end
 

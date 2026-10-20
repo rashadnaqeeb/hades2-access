@@ -47,5 +47,7 @@
   "oath.decrease": "Decrease",
   "oath.fear_up": "+{n} Fear",
   "oath.fear_down": "-{n} Fear",
-  "oath.maxed": "maxed"
+  "oath.maxed": "maxed",
+  "state.placed": "placed",
+  "state.not_placed": "not placed"
 }
