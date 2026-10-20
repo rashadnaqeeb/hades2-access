@@ -196,6 +196,38 @@ local SUB_ICONS = {
     RoomRewardSubIcon_Miniboss = "exit.miniboss",
 }
 
+-- Whether the door's room holds something a prophecy on the Fated List
+-- asks for: an encounter not yet cleared, or the boon of a god whose
+-- reward it is, as the game decides the door's Fated List mark
+-- (PopulateDoorRewardPreviewSubIcons, which also shows the marks, so is not
+-- called).
+local function fated(room)
+    local quest = global("HasActiveQuestForName")
+    local state = global("GameState") or {}
+    if not quest then
+        return false
+    end
+    local completed = state.EncountersCompletedCache or {}
+    local encounters = global("EncounterData") or {}
+    local eligible = global("IsGameStateEligible")
+    for _, name in pairs(type(room.LegalEncounters) == "table" and room.LegalEncounters or {}) do
+        if not completed[name] and quest(name) then
+            local data = encounters[name]
+            if type(data) ~= "table" or data.GameStateRequirements == nil
+                or (eligible and eligible(data, data.GameStateRequirements)) then
+                return true
+            end
+        end
+    end
+    local loot = room.ForceLootName
+    if type(loot) == "string" then
+        local spell = (global("SpellData") or {})[loot]
+        loot = type(spell) == "table" and spell.TraitName or loot
+        return not (state.TraitsTaken or {})[loot] and quest(loot) == true
+    end
+    return false
+end
+
 local function hidden_reward(door)
     local room = door.Room
     if door.HideRewardPreview or room.HideRewardPreview then
@@ -234,7 +266,7 @@ local function door_name(door)
         name = reward_name(room.ChosenRewardType, room.ForceLootName, room.Encounter)
     end
     local sub = SUB_ICONS[room.RewardPreviewIcon]
-    return message.join("list", name, sub and t(sub) or nil)
+    return message.join("list", name, sub and t(sub) or nil, fated(room) and message.game("TraitQuestItem") or nil)
 end
 
 -- The Crossroads' doors out of the house and between its areas.

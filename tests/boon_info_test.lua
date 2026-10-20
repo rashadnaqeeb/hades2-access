@@ -42,3 +42,21 @@ test("the boon list says which required boons are owned, from the hover the mod 
     press(sim, "Down")
     eq(sim.spoken[#sim.spoken], "! Bolt B, 2 of 4, Does B.")
 end)
+
+test("a boon a prophecy asks for, not yet taken, says so as the game's picture does", function()
+    local sim = setup()
+    ui.open_boon_info(sim)
+    local G = sim.G
+    G.Keywords.QuestItem = "QuestItem"
+    ui.TEXT.TraitQuestItem = { "{$Keywords.QuestItem}" }
+    ui.TEXT.QuestItem = { "Fated Choice", "A Prophecy indicates you will choose this." }
+    G.GameState.TraitsTaken = { BoonB = true }
+    G.HasActiveQuestForName = function(name)
+        return name == "BoonA" or name == "BoonB"
+    end
+    sim.host.tick(0.016, 0)
+    eq(sim.spoken[#sim.spoken], "Bolt A, Fated Choice, 1 of 4, Does A.")
+    press(sim, "Down")
+    eq(sim.spoken[#sim.spoken], "! Bolt B, 2 of 4, Does B.", "taken already: no mark")
+    ui.TEXT.TraitQuestItem, ui.TEXT.QuestItem = nil, nil
+end)

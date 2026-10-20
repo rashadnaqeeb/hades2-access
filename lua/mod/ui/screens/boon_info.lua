@@ -100,6 +100,13 @@ local function boon_item(name)
         data = button.TraitData,
         source = screen.LootName,
     })
+    -- The game marks a boon a prophecy asks for with a picture only
+    -- (BoonInfoScreen's QuestIcon), by this test.
+    local state = rawget(_G, "GameState") or {}
+    local quest = rawget(_G, "HasActiveQuestForName")
+    if quest and not (state.TraitsTaken or {})[name] and not (state.ItemInteractions or {})[name] and quest(name) then
+        item.state = message.join("list", item.state, message.game("TraitQuestItem"))
+    end
     if screen.SelectedItem == button then
         item.panel = requirements(screen)
     end

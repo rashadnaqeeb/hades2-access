@@ -12,6 +12,8 @@ ui.TEXT.HarvestPoint = { "Flora" }
 ui.TEXT.WeaponStaffSwing = { "Witch's Staff" }
 ui.TEXT.WeaponDagger = { "Sister Blades" }
 ui.TEXT.UnusedWeaponBonusTrait = { "Grave Thirst" }
+ui.TEXT.TraitQuestItem = { "{$Keywords.QuestItem}" }
+ui.TEXT.QuestItem = { "{!Icons.FatedChoice} Fated Choice", "A Prophecy indicates you will choose this." }
 
 local HERO = 1
 
@@ -557,4 +559,22 @@ test("a ship wheel shows mid-fight, but not while a required reward lies about",
         press(sim, "Right")
     end
     eq(said(sim), "! Exits, Ashes")
+end)
+
+test("an exit whose room holds what a prophecy asks for says so, as the game marks it", function()
+    local sim = setup()
+    room(sim, function(G)
+        G.Keywords.QuestItem = "QuestItem"
+        G.GameState.EncountersCompletedCache = {}
+        G.MapState.OfferedExitDoors[11].Room.LegalEncounters = { "QuestEncounter" }
+        G.HasActiveQuestForName = function(name)
+            return name == "QuestEncounter"
+        end
+    end)
+    press(sim, "M")
+    sim.host.tick(0.016, 0)
+    press(sim, "Right")
+    press(sim, "Right")
+    press(sim, "Right")
+    eq(said(sim), "! Exits, Pom of Power, miniboss, Fated Choice")
 end)
