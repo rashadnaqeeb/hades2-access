@@ -433,19 +433,22 @@ unsafe extern "C" fn gamepad_type(state: *mut c_void) -> c_int {
     })
 }
 
-/// `path(id, x, y, success_distance)`: whether the unit with this object id
-/// could walk from where it stands to (x, y), arriving within
-/// `success_distance`, by the engine's own pathfinder: its result (0 already
-/// there, 1 a path, 2 or 3 it gave up partway, 4 no path), then where the
-/// path ends, x and y, when it has nodes. Nothing when the pathfinder or the
-/// unit is not there (see `path::walk`).
+/// `path(id, x, y, success_distance[, hop])`: whether the unit with this
+/// object id could walk from where it stands to (x, y), arriving within
+/// `success_distance`, by the engine's own pathfinder, also stepping `hop`
+/// units at a time when given (a dash): its result (0 already there, 1 a
+/// path, 2 or 3 it gave up partway, 4 no path), then, when it has nodes,
+/// where the path ends, x and y, and its long steps as text, each
+/// "x1,y1,x2,y2" and separated by ";" (empty when there are none). Nothing
+/// when the pathfinder or the unit is not there (see `path::walk`).
 unsafe extern "C" fn walk_path(state: *mut c_void) -> c_int {
     with_args(state, |args| {
         let numbers: Vec<Option<f64>> = (1..=4).map(|i| args.number(i)).collect();
         let [Some(id), Some(x), Some(y), Some(success)] = numbers[..] else {
             return fail(args, "path needs an id, a point and a success distance");
         };
-        let Some(walk) = path::walk(id as i32, x as f32, y as f32, success as f32) else {
+        let hop = args.number(5).unwrap_or(0.0);
+        let Some(walk) = path::walk(id as i32, x as f32, y as f32, success as f32, hop as f32) else {
             return 0;
         };
         args.push_number(f64::from(walk.result));
@@ -453,7 +456,10 @@ unsafe extern "C" fn walk_path(state: *mut c_void) -> c_int {
             Some((end_x, end_y)) => {
                 args.push_number(f64::from(end_x));
                 args.push_number(f64::from(end_y));
-                3
+                let hops: Vec<String> =
+                    walk.hops.iter().map(|((ax, ay), (bx, by))| format!("{ax},{ay},{bx},{by}")).collect();
+                args.push_string(&hops.join(";"));
+                4
             }
             None => 1,
         }

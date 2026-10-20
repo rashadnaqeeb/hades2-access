@@ -5,14 +5,15 @@
 -- Each line: id, name, "use" when the thing became the use target (or
 -- "not use: <target>"), the landing point, and "UNITS" when the landing
 -- touches a unit the game counts as blocking (lava, a trap). Exits are
--- skipped: the Crossroads' are walk-in, and leaving ends the sweep.
+-- skipped unless SweepExits is set: the Crossroads' are walk-in, and
+-- leaving ends the sweep (a run's need the use button).
 TeleportSweep = "running"
 local describe = Hades2AccessHost.dev("world")
 thread(function()
     local lines = {}
     local hero = CurrentRun.Hero.ObjectId
     for column, id in describe:gmatch("([^\t\n]+)\t(%d+)\t[^\n]*") do
-        if column ~= "exits" then
+        if column ~= "exits" or SweepExits then
             local name = Hades2AccessHost.dev("teleport", id)
             wait(1.2)
             local at = GetLocation({ Id = hero })

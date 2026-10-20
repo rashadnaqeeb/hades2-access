@@ -381,7 +381,52 @@ test("a spot Melinoë could not walk to is passed over", function()
     eq(said(sim), "! Fountain")
 end)
 
-test("with no spot Melinoë could walk to, the teleport fails", function()
+-- A pathfinder where walking reaches nothing, but dashing does: a long
+-- step from (0, 40) to (0, 220) on the way to each spot.
+local function dash_only(sim)
+    sim.G.Hades2AccessNative.path = function(_, x, y, _, hop)
+        if not hop then
+            return 4
+        end
+        return 1, x, y, "0,40,0,220"
+    end
+end
+
+test("where walking reaches nothing, she dashes there, each hop in sight", function()
+    local sim = setup()
+    room(sim)
+    dash_only(sim)
+    local sighted = {}
+    sim.G.HasLineOfSight = function(args)
+        local a, b = sim.at[args.Id], sim.at[args.DestinationId]
+        sighted[#sighted + 1] = string.format("%.0f,%.0f>%.0f,%.0f", a.X, a.Y, b.X, b.Y)
+        return true
+    end
+    press(sim, "M")
+    sim.host.tick(0.016, 0)
+    press(sim, "Return")
+    eq(said(sim), "! Fountain")
+    local first = ui.last_call(sim, "Teleport")
+    eq(string.format("%.0f %.0f", first.OffsetX, first.OffsetY), "0 220")
+    eq(sighted[1], "0,40>0,220", "the hop's line was checked")
+    ok(table.concat(sim.logged, "\n"):find("dashing 320", 1, true), "logged")
+end)
+
+test("a dash whose hop crosses a wall does not count", function()
+    local sim = setup()
+    room(sim)
+    dash_only(sim)
+    sim.G.HasLineOfSight = function()
+        return false
+    end
+    press(sim, "M")
+    sim.host.tick(0.016, 0)
+    press(sim, "Return")
+    eq(said(sim), "! Teleport failed")
+    eq(ui.last_call(sim, "Teleport"), nil)
+end)
+
+test("with no walk and no dash anywhere, the teleport fails", function()
     local sim = setup()
     room(sim)
     sim.G.Hades2AccessNative.path = function()
@@ -434,4 +479,82 @@ test("a thing amid floor traps is reached from a trap", function()
     sim.host.tick(0.016, 0)
     press(sim, "Return")
     eq(said(sim), "! Fountain")
+end)
+
+test("Charon's wares are named by what is on sale, with the price, once", function()
+    ui.TEXT.Money_Short = { "Gold" }
+    ui.TEXT.ZeusUpgrade = { "Zeus" }
+    local sim = setup()
+    room(sim, function(G, place)
+        G.LootObjects[50] = place(50, 0, -300, { Name = "ZeusUpgrade", ResourceCosts = { Money = 150 } })
+        G.CurrentRun.CurrentRoom.Store = { SpawnedStoreItems = { { ObjectId = 50, KitId = 9 } } }
+        G.ResourceData = { Money = { CostTextId = "Money_Short" } }
+    end)
+    press(sim, "M")
+    sim.host.tick(0.016, 0)
+    press(sim, "Right")
+    eq(said(sim), "! Rewards, Hermes, 1 of 2", "the boon on sale is not a reward")
+    press(sim, "Right")
+    press(sim, "Right")
+    eq(said(sim), "! Services, Zeus, 150 Gold")
+end)
+
+test("a Fields cage is named by its reward; a switch by what it inherits from", function()
+    ui.TEXT.MaxHealthDrop = { "Centaur Heart" }
+    ui.TEXT.ChallengeSwitch = { "Infernal Trove" }
+    local sim = setup()
+    room(sim, function(G, place)
+        G.MapState.ActiveObstacles[60] = place(60, 0, -600, { Name = "FieldsRewardCage", RewardId = 61 })
+        G.MapState.ActiveObstacles[61] = place(61, 0, -600, { Name = "MaxHealthDrop" })
+        G.MapState.ActiveObstacles[62] = place(62, 0, -900, { Name = "TimeChallengeSwitch_Money", ObjectId = 62 })
+        G.ObstacleData = { TimeChallengeSwitch_Money = { InheritFrom = { "ChallengeSwitch" } } }
+        G.ConsumableData = { MaxHealthDrop = {} }
+        G.CurrentRun.CurrentRoom.ChallengeSwitch = G.MapState.ActiveObstacles[62]
+    end)
+    sim.unusable[61] = true
+    press(sim, "M")
+    sim.host.tick(0.016, 0)
+    press(sim, "Right")
+    local heard = {}
+    for _ = 1, 5 do
+        heard[#heard + 1] = said(sim)
+        press(sim, "Down")
+    end
+    local all = table.concat(heard, " / ")
+    ok(all:find("Cage, Centaur Heart", 1, true), all)
+    ok(all:find("Infernal Trove", 1, true), all)
+    ok(all:find("1 of 4", 1, true), "Hermes, the cage, the trove and Flora; the caged reward is not listed itself: " .. all)
+end)
+
+test("a ship wheel shows mid-fight, but not while a required reward lies about", function()
+    ui.TEXT.MetaCardPointsCommonBigDrop = { "Ashes" }
+    local sim = setup()
+    room(sim, function(G, place)
+        G.MapState.ShipWheels = {
+            [70] = place(70, 0, -500, { Name = "ShipsSteeringWheel", ChosenRewardType = "MetaCardPointsCommonBigDrop", ReadyToUse = true }),
+        }
+        G.MapState.ActiveObstacles[70] = G.MapState.ShipWheels[70]
+    end)
+    sim.G.CheckRoomExitsReady = function()
+        return false
+    end
+    local required = true
+    sim.G.HasRoomRequiredObject = function()
+        return required
+    end
+    press(sim, "M")
+    sim.host.tick(0.016, 0)
+    for _ = 1, 4 do
+        press(sim, "Right")
+    end
+    ok(not said(sim):find("Ashes", 1, true), "held while the reward is required: " .. said(sim))
+    press(sim, "Escape")
+    sim.host.tick(0.016, 0)
+    required = false
+    press(sim, "M")
+    sim.host.tick(0.016, 0)
+    for _ = 1, 4 do
+        press(sim, "Right")
+    end
+    eq(said(sim), "! Exits, Ashes")
 end)

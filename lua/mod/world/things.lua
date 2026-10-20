@@ -19,7 +19,8 @@
 -- - exits: doors, Chaos gates, the Rift's ship wheels and Tartarus's
 --   chamber mover, the Crossroads' run doors and passages.
 -- Enemies are never listed, nor what the game holds locked: exits until
--- it unlocks them, loot while an enemy blocks it. Each column keeps one
+-- it unlocks them, ship wheels while a required reward lies about, loot
+-- while an enemy blocks it. Each column keeps one
 -- order the player can learn, not the distance: by rank (what matters
 -- more comes first, junk last), then by object id. The garden is in the game's plot order.
 --
@@ -92,6 +93,7 @@ local GAME_NAMES = {
     MusicPlayerScreen = "MusicPlayer",
     QuestLog = "QuestLogScreen_Title",
     GhostAdmin = "GhostAdminScreen_Title",
+    ShovelPoint = "DiggingPoint",
 }
 
 -- Skelly's trophies for clearing with Fear, by object id: the banner
@@ -126,12 +128,27 @@ local function name_of(object)
     if trophy and gametext.has(trophy) then
         return message.game(trophy)
     end
-    -- Either of each pair may be missing, so not ipairs.
-    local ids = { object.Name, object.GenusName }
-    for i = 1, 2 do
+    -- The healing fountains, one per region (HealthFountainG), share the
+    -- game's word.
+    if type(object.Name) == "string" and object.Name:match("^HealthFountain") and gametext.has("Fountain") then
+        return message.game("Fountain")
+    end
+    -- Any may be missing, so not ipairs. A ware may be named only by its
+    -- shop text (ArmorBoost: "Shield Charm").
+    local ids = { object.Name, object.GenusName, object.SurfaceShopText }
+    for i = 1, 3 do
         local id = ids[i]
         if type(id) == "string" and gametext.has(id) then
             return message.game(id)
+        end
+    end
+    -- Else what its data inherits from (TimeChallengeSwitch_Money is a
+    -- ChallengeSwitch: "Infernal Trove").
+    local data = global("ObstacleData")
+    data = type(data) == "table" and type(object.Name) == "string" and data[object.Name] or nil
+    for _, parent in ipairs(type(data) == "table" and type(data.InheritFrom) == "table" and data.InheritFrom or {}) do
+        if type(parent) == "string" and gametext.has(parent) then
+            return message.game(parent)
         end
     end
     local cosmetic = object.ObjectId and cosmetic_of(object.ObjectId)
@@ -161,6 +178,10 @@ local function reward_name(reward, loot, encounter)
         return t("reward.devotion", { a = game_name(encounter.LootAName), b = game_name(encounter.LootBName) })
     elseif reward == "Shop" then
         return t("reward.shop")
+    elseif reward == "ClockworkGoal" then
+        -- Tartarus's doors show the count of chambers left before its boss.
+        local run = global("CurrentRun")
+        return t("reward.clockwork", { n = type(run) == "table" and run.RemainingClockworkGoals or 0 })
     elseif reward == nil or reward == "Story" then
         return t("reward.story")
     end
@@ -189,6 +210,10 @@ end
 local function door_name(door)
     if door.Name == "SecretDoor" then
         return game_name("HealthGate")
+    elseif type(door.Name) == "string" and locale.find("world", "name." .. door.Name) then
+        -- A door with a name of its own (Zagreus's contract, offered in
+        -- Charon's shops, leads to the Elysium boss).
+        return t("name." .. door.Name)
     end
     local room = door.Room
     if type(room) ~= "table" then
@@ -239,7 +264,6 @@ local EXIT_NAMES = { TartarusChamberMover = true, ShipsSteeringWheel = true, Shi
 
 local HARVEST = { HarvestPoint = true, PickaxePoint = true, ShovelPoint = true, ExorcismPoint = true,
     FishingPoint = true }
-local REWARD_NAMES = { FieldsRewardCage = true }
 -- The Crossroads' services by obstacle name; those also under npcs.
 local HUB_SERVICES = { GhostAdmin = true, Market = true, BartenderShade01 = true }
 local SERVICE_NPCS = { Market = true, BartenderShade01 = true }
@@ -348,6 +372,28 @@ local function enemies_block_loot()
     return false
 end
 
+-- What a ware costs: each resource's amount and the game's short name for
+-- it ("150 Gold"), from the live price after any discount.
+local function price(object)
+    local costs = type(object) == "table" and object.ResourceCosts or nil
+    if type(costs) ~= "table" then
+        return nil
+    end
+    local resources = global("ResourceData")
+    local names = {}
+    for name in pairs(costs) do
+        names[#names + 1] = name
+    end
+    table.sort(names)
+    local parts = {}
+    for _, name in ipairs(names) do
+        local data = type(resources) == "table" and resources[name] or nil
+        local text = type(data) == "table" and data.CostTextId or name
+        parts[#parts + 1] = t("state.price", { n = costs[name], resource = game_name(text, name) })
+    end
+    return #parts > 0 and message.join("list", table.unpack(parts)) or nil
+end
+
 local function map_state()
     local state = global("MapState")
     return type(state) == "table" and state or {}
@@ -443,20 +489,36 @@ function things.gather()
             end
         end
     end
+    -- The Rift's ship wheels pick the next fight's reward mid-room: the game
+    -- refuses one only while a required reward still lies about
+    -- (UseShipWheelLeft), not for the room's exits.
+    local required_waiting = call("HasRoomRequiredObject") == true
     for id, wheel in pairs(type(state.ShipWheels) == "table" and state.ShipWheels or {}) do
         if type(wheel) == "table" and not placed[id] then
             placed[id] = true
-            if door_open(wheel, current) and useable(id) then
+            if not required_waiting and useable(id) then
                 add("exits", id, reward_name(wheel.ChosenRewardType, wheel.ForceLootName), nil, 1)
             end
         end
     end
 
+    -- Charon's wares, before the rewards they would also count as: each
+    -- by the thing on sale, with its price.
+    local loot = global("LootObjects")
+    local obstacles = type(state.ActiveObstacles) == "table" and state.ActiveObstacles or {}
+    local store = type(current.Store) == "table" and current.Store.SpawnedStoreItems or nil
+    for _, item in ipairs(type(store) == "table" and store or {}) do
+        local id = object_id(item)
+        local ware = id and (type(loot) == "table" and loot[id] or obstacles[id])
+        if type(ware) == "table" and useable(id) then
+            add("services", id, name_of(ware), price(ware), 2)
+        end
+    end
+
     -- Rewards, those the game would let her take now.
     local blocking = enemies_block_loot()
-    local loot = global("LootObjects")
     for id, item in pairs(type(loot) == "table" and loot or {}) do
-        if type(item) == "table" and call("IsAlive", { Id = id }) and useable(id)
+        if type(item) == "table" and not placed[id] and call("IsAlive", { Id = id }) and useable(id)
             and not loot_blocked(item, current, blocking) then
             add("rewards", id, name_of(item), nil, required[id] and REWARD_RANK.required or REWARD_RANK.loot)
         end
@@ -480,13 +542,6 @@ function things.gather()
         local id = object_id(object)
         if id and useable(id) then
             add("services", id, name_of(object), nil, 1)
-        end
-    end
-    local store = type(current.Store) == "table" and current.Store.SpawnedStoreItems or nil
-    for _, item in ipairs(type(store) == "table" and store or {}) do
-        local id = object_id(item)
-        if id and useable(id) then
-            add("services", id, name_of(item), nil, 2)
         end
     end
 
@@ -586,8 +641,13 @@ function things.gather()
                 end
             elseif HARVEST[object.Name] then
                 add("rewards", id, name_of(object), nil, REWARD_RANK.gathering)
-            elseif REWARD_NAMES[object.Name] then
-                add("rewards", id, name_of(object), nil, REWARD_RANK.challenge)
+            elseif object.Name == "FieldsRewardCage" then
+                -- A sealed cage, by the reward inside it (switched off until
+                -- the cage opens, so never listed itself).
+                local inside = object.RewardId and ((type(loot) == "table" and loot[object.RewardId])
+                    or obstacles[object.RewardId])
+                add("rewards", id, t("reward.cage", { reward = type(inside) == "table" and name_of(inside)
+                    or t("reward.unknown") }), nil, REWARD_RANK.challenge)
             elseif object.Name == "ZagContract" or HUB_SERVICES[object.Name] then
                 add("services", id, name_of(object), nil, object.Name == "ZagContract" and 2 or 3)
                 if SERVICE_NPCS[object.Name] then

@@ -17,8 +17,14 @@
 //!
 //! The settings are a copy of the hero's own `MoveAIData` (her UnitData's,
 //! the defaults), changed so the search runs until it finds a path or
-//! proves there is none: no camera limit, units not avoided, no long jumps,
-//! a look-ahead budget far beyond any room and a node cap. The output
+//! proves there is none: no camera limit, units not avoided, a look-ahead
+//! budget far beyond any room and a node cap. Long steps are off for a
+//! walk; for a dash they are on. `AlternateNodeDistance`, when above zero,
+//! adds to each step of the lattice a step that far in the same direction,
+//! costing 300 more. Like every step it tests only where it lands, never
+//! the line between, so it crosses what a dash crosses (Oceanus's water
+//! channels) and also what a dash does not (a railing, a thin wall): the
+//! caller checks each long step's line itself, from the hops returned. The output
 //! vector is ours, one reused for every call (`CalcPath` clears it first)
 //! and never freed: the engine grows it with its own allocator.
 //!
@@ -78,6 +84,9 @@ const NODE_COUNT_LIMIT: usize = 0x5c;
 const BUDGET: f32 = 100_000.0;
 /// Nodes tried at most: a bound on the work if a room is vast.
 const NODE_CAP: i32 = 20_000;
+/// Consecutive nodes further apart than this are a long step: ordinary
+/// steps on the lattice are at most 64 units.
+const HOP: f32 = 100.0;
 
 const NODE_SIZE: usize = 0x14;
 
@@ -130,12 +139,15 @@ pub struct Walk {
     /// point, which the unit was tested to fit at. None when the path is
     /// empty (already there, or no path).
     pub end: Option<(f32, f32)>,
+    /// The path's long steps, each from one node to the next.
+    pub hops: Vec<((f32, f32), (f32, f32))>,
 }
 
 /// Asks whether the unit with this object id could walk from where it stands
-/// to (x, y), arriving within `success_distance`. None if the pathfinder or
-/// the unit is not there. Main thread only.
-pub fn walk(id: i32, x: f32, y: f32, success_distance: f32) -> Option<Walk> {
+/// to (x, y), arriving within `success_distance`, also stepping `hop` units
+/// at a time when it is above zero (a dash). None if the pathfinder or the
+/// unit is not there. Main thread only.
+pub fn walk(id: i32, x: f32, y: f32, success_distance: f32, hop: f32) -> Option<Walk> {
     let functions = FUNCTIONS.get()?;
     // SAFETY: UnitManager::Get returns null for an unknown id.
     let unit = unsafe { (functions.unit_get)(id) };
@@ -160,7 +172,7 @@ pub fn walk(id: i32, x: f32, y: f32, success_distance: f32) -> Option<Walk> {
         bytes.add(STAY_ON_CAMERA).write(0);
         bytes.add(REQUIRES_LOS).write(0);
         bytes.add(AVOID_UNITS).write(0);
-        bytes.add(ALTERNATE_NODE_DISTANCE).cast::<f32>().write_unaligned(0.0);
+        bytes.add(ALTERNATE_NODE_DISTANCE).cast::<f32>().write_unaligned(hop.max(0.0));
         bytes.add(LOOK_AHEAD_DISTANCE).cast::<f32>().write_unaligned(BUDGET);
         bytes.add(LOOK_AHEAD_MULTIPLIER).cast::<f32>().write_unaligned(1.0);
         bytes.add(NODE_COUNT_LIMIT).cast::<i32>().write_unaligned(NODE_CAP);
@@ -180,22 +192,35 @@ pub fn walk(id: i32, x: f32, y: f32, success_distance: f32) -> Option<Walk> {
         )
     };
     // SAFETY: the nodes are the engine's, between begin and end.
-    let end = unsafe { end(&path) };
-    Some(Walk { result, end })
+    let nodes = unsafe { nodes(&path) };
+    let hops = nodes
+        .windows(2)
+        .filter(|pair| {
+            let ((ax, ay), (bx, by)) = (pair[0], pair[1]);
+            (ax - bx).hypot(ay - by) > HOP
+        })
+        .map(|pair| (pair[0], pair[1]))
+        .collect();
+    Some(Walk { result, end: nodes.first().copied(), hops })
 }
 
-/// The path's last node: the vector runs from the goal back to the start, so
-/// its first.
+/// The path's nodes, from its end (the vector runs from the goal back to
+/// the start).
 ///
 /// # Safety
 /// The vector must hold the nodes CalcPath just wrote.
-unsafe fn end(path: &[usize; 3]) -> Option<(f32, f32)> {
+unsafe fn nodes(path: &[usize; 3]) -> Vec<(f32, f32)> {
     let (begin, end) = (path[0], path[1]);
     if begin == 0 || end <= begin || (end - begin) % NODE_SIZE != 0 {
-        return None;
+        return Vec::new();
     }
-    // SAFETY: the first node, within the vector, as the caller guarantees.
-    let at = begin as *const i32;
-    let (x, y) = unsafe { (at.read_unaligned(), at.add(1).read_unaligned()) };
-    Some((x as f32, y as f32))
+    (begin..end)
+        .step_by(NODE_SIZE)
+        .map(|node| {
+            // SAFETY: a node within the vector, as the caller guarantees.
+            let at = node as *const i32;
+            let (x, y) = unsafe { (at.read_unaligned(), at.add(1).read_unaligned()) };
+            (x as f32, y as f32)
+        })
+        .collect()
 }

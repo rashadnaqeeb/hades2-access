@@ -17,7 +17,13 @@
 -- pathfinder walks a lattice of points from where she stands and stops at
 -- a point near the spot, so she stands there, where it says she can
 -- walk, rather than on the spot itself. A pathfinder that is missing or
--- gives up leaves her on the spot. After each move the game gets a moment
+-- gives up leaves her on the spot. A dash crosses what walking cannot
+-- (the water channels between Oceanus's platforms: from where she lands
+-- in its rest room, nothing is walkable, and one dash reaches the
+-- fountain). So when she could walk to none of the spots, the pathfinder
+-- is asked again with long steps of a dash's length (DASHES), which hop
+-- whatever lies between; each hop counts only if nothing that stops
+-- projectiles lies along it, as walls do and water does not. After each move the game gets a moment
 -- to pick the use target; the first stand where the thing becomes it is
 -- kept. A thing that cannot be used (an urn) is reached at the first stand.
 -- If the thing never becomes the use target within the stands tried, the
@@ -63,6 +69,9 @@ local RINGS = { 60, 90, 120, 150, 200, 250, 300, 350, 400, 450, 500 }
 -- Pathfinder.Result: a whole path, and no path at all.
 local WALKED = 1
 local NO_PATH = 4
+-- Long steps tried when walking reaches nothing: the dash's range (the
+-- blink's 320), then a shorter one for a landing too small for it.
+local DASHES = { 320, 180 }
 local SETTLE = 0.05
 -- How long the player stands on a gateway: enough frames for the engine's
 -- distance check and the game's trigger thread to run.
@@ -214,27 +223,55 @@ local function crossings(from, to)
     return stops
 end
 
--- Where Melinoë would stand for a spot: the point her walk there ends at,
--- or the spot itself when the pathfinder is missing, gives up or finds her
--- already there; nil when she cannot walk there. Also whether the
--- pathfinder was asked.
-local function stand(hero, spot)
-    local ok, result, x, y = pcall(function()
-        return native.path(hero, spot.X, spot.Y, ARRIVAL)
+-- Whether nothing that stops projectiles lies between two points: walls
+-- do, water does not. (With no such filter, HasLineOfSight sees through
+-- everything.)
+local function in_sight(ax, ay, bx, by)
+    local a = SpawnObstacle({ Name = "BlankObstacle", Group = "Standing", LocationX = ax, LocationY = ay })
+    local b = SpawnObstacle({ Name = "BlankObstacle", Group = "Standing", LocationX = bx, LocationY = by })
+    local clear = HasLineOfSight({ Id = a, DestinationId = b, StopsProjectiles = true }) == true
+    Destroy({ Ids = { a, b } })
+    return clear
+end
+
+-- Whether a dash could make every long step of a path: the pathfinder's
+-- text, "x1,y1,x2,y2" each, separated by ";".
+local NUMBER = "([-0-9.e]+)"
+local function hops_clear(hops)
+    for ax, ay, bx, by in (hops or ""):gmatch(NUMBER .. "," .. NUMBER .. "," .. NUMBER .. "," .. NUMBER) do
+        if not in_sight(tonumber(ax), tonumber(ay), tonumber(bx), tonumber(by)) then
+            return false
+        end
+    end
+    return true
+end
+
+-- Where Melinoë would stand for a spot: the point her walk (or, with a
+-- hop, her dashes) there ends at, or the spot itself when the pathfinder
+-- is missing, gives up or finds her already there; nil when she cannot
+-- get there. Dashing, only a whole path whose every hop is in sight
+-- counts. Also whether the pathfinder was asked.
+local function stand(hero, spot, hop)
+    local ok, result, x, y, hops = pcall(function()
+        return native.path(hero, spot.X, spot.Y, ARRIVAL, hop > 0 and hop or nil)
     end)
     if not ok or result == nil then
-        return spot, false
-    elseif result == NO_PATH then
-        return nil, true
+        return hop == 0 and spot or nil, false
     elseif result == WALKED and x then
+        if hop > 0 and not hops_clear(hops) then
+            return nil, true
+        end
         return { X = x, Y = y }, true
+    elseif result == NO_PATH or hop > 0 then
+        return nil, true
     end
     return spot, true
 end
 
--- The stands for the free spots she could walk to, each once: those clear
--- of floor traps in order, then those on them, at most `limit` of each.
-local function stands(hero, found, limit)
+-- The stands for the free spots she could walk to (or, with a hop, dash
+-- to), each once: those clear of floor traps in order, then those on them,
+-- at most `limit` of each.
+local function stands(hero, found, limit, hop)
     local clear, trapped, asked = {}, {}, 0
     local seen = {}
     local started = native.clock()
@@ -242,7 +279,7 @@ local function stands(hero, found, limit)
         if #clear >= limit then
             break
         end
-        local at, was_asked = stand(hero, spot)
+        local at, was_asked = stand(hero, spot, hop)
         asked = asked + (was_asked and 1 or 0)
         local key = at and (tostring(at.X) .. "," .. tostring(at.Y))
         if at and not seen[key] then
@@ -275,7 +312,16 @@ function teleport.to(id, done)
                 return
             end
             local useable = IsUseable({ Id = id }) == true
-            local found = stands(hero, spots(id, hero, MAX_SPOTS), useable and MAX_TRIES or 1)
+            local candidates = spots(id, hero, MAX_SPOTS)
+            local limit = useable and MAX_TRIES or 1
+            local found = stands(hero, candidates, limit, 0)
+            for _, hop in ipairs(#found == 0 and DASHES or {}) do
+                found = stands(hero, candidates, limit, hop)
+                if #found > 0 then
+                    log.info("teleport: no walk to any of %d spots; dashing %d units at a time", #candidates, hop)
+                    break
+                end
+            end
             if #found == 0 then
                 done("blocked")
                 return
