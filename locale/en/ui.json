@@ -27,5 +27,8 @@
   "talent.learned": "learned",
   "talent.chosen": "chosen",
   "talent.available": "available",
-  "talent.points": "{n} {n|point|points} left"
+  "talent.points": "{n} {n|point|points} left",
+  "state.equipped": "equipped",
+  "state.prioritized": "prioritized",
+  "state.new": "new"
 }

@@ -71,6 +71,15 @@ ui.TEXT = {
     StarE = { "Keen Curse", "Sharper." },
     StarF = { "Odd Curse", "Stranger." },
     StarG = { "Final Curse", "Ends it." },
+    AwardMenu_Title = { "Keepsakes" },
+    UnknownAward = { "(Empty Slot)", "Give someone a gift to earn this Keepsake." },
+    Menu_SaveKeepsake = { "PRIORITIZE" },
+    KeepsakeRank3 = { "Rank III" },
+    KeepsakeG = { "Gorgon Amulet", "Athena may appear." },
+    KeepsakeC = { "Gold Purse", "Gain Gold." },
+    InactiveTip = { "", "Inactive" },
+    Keepsake_Level_Progress = { "Clear {$TempTextData.Chambers} Encounters with this to rank up!" },
+    Keepsake_Level_Progress_Max = { " " },
 }
 
 -- The game's Confirm and Cancel controls: Enter and Escape, A and B; and
@@ -531,6 +540,114 @@ end
 --   tier 2: C (leads to D and F), E (leads to F)
 --   tier 3: D (leads nowhere), F (reached from C or E, leads to G)
 --   tier 4: G
+-- The keepsake display case's hover, equip and prioritize functions, with
+-- the text box calls the game's make.
+function ui.keepsake_functions(sim)
+    local G = sim.G
+    local panel = { "InfoBoxName", "InfoBoxRarity", "InfoBoxDescription", "InfoBoxStatLineLeft",
+        "InfoBoxStatLineRight", "InfoBoxFlavor" }
+    G.MouseOverKeepsake = function(button)
+        local screen, parts = button.Screen, button.Screen.Components
+        if not button.Data.Unlocked then
+            return
+        end
+        screen.SelectedButton = button
+        local data = button.TraitData
+        G.ModifyTextBox({ Id = parts.InfoBoxName.Id, Text = data.Name, LuaKey = "TooltipData", LuaValue = data,
+            FadeTarget = 1 })
+        G.ModifyTextBox({ Id = parts.InfoBoxRarity.Id, Text = data.RarityText, FadeTarget = 1 })
+        G.ModifyTextBox({ Id = parts.InfoBoxDescription.Id, Text = data.Name, UseDescription = true,
+            LuaKey = "TooltipData", LuaValue = data, FadeTarget = 1 })
+        if data.SignoffText then
+            G.ModifyTextBox({ Id = parts.InfoBoxFlavor.Id, Text = data.SignoffText, FadeTarget = 1 })
+        end
+        if data.Chambers then
+            G.ModifyTextBox({ Id = parts.LevelProgress.Id, Text = "Keepsake_Level_Progress",
+                LuaKey = "TempTextData", LuaValue = { Chambers = data.Chambers } })
+        else
+            G.ModifyTextBox({ Id = parts.LevelProgress.Id, Text = "Keepsake_Level_Progress_Max" })
+        end
+        G.SetAlpha({ Id = parts.SaveFirstButton.Id, Fraction = 1 })
+        screen.OpenedToButtonKey = button.ButtonKey
+    end
+    G.MouseOffKeepsake = function(button)
+        local parts = button.Screen.Components
+        for _, key in ipairs(panel) do
+            G.ModifyTextBox({ Id = parts[key].Id, FadeTarget = 0 })
+        end
+        G.SetAlpha({ Id = parts.SaveFirstButton.Id, Fraction = 0 })
+    end
+    G.HandleUpgradeToggle = function(_, button)
+        if button.Data.Unlocked then
+            G.GameState.LastAwardTrait = button.Data.Gift
+        end
+    end
+    G.KeepsakeScreenSaveFirst = function(screen)
+        local gift = screen.SelectedButton and screen.SelectedButton.Data.Gift
+        G.GameState.SaveFirstKeepsakeName = G.GameState.SaveFirstKeepsakeName ~= gift and gift or nil
+    end
+    G.BlockedKeepsakePresentation = function() end
+end
+
+-- The keepsake display case, three a row: Gorgon Amulet (inactive, two
+-- encounters from ranking up), Moon Beam (equipped, at the top rank), Gold
+-- Purse (swapped away this run), then a locked slot on a row of its own.
+function ui.open_keepsake_rack(sim)
+    local G = sim.G
+    ui.keepsake_functions(sim)
+    G.GameState = G.GameState or {}
+    G.GameState.LastAwardTrait = "KeepsakeA"
+    local screen = { Name = "KeepsakeRack", KeepOpen = true, RowMax = 3, ItemOrder = { "G", "A", "C", "Z" },
+        Components = {} }
+    local next_id = 5000
+    local function part(key, fields)
+        next_id = next_id + 1
+        local component = fields or {}
+        component.Id = next_id
+        screen.Components[key] = component
+        return component
+    end
+    for _, key in ipairs({ "InfoBoxName", "InfoBoxRarity", "InfoBoxDescription", "InfoBoxStatLineLeft",
+        "InfoBoxStatLineRight", "InfoBoxFlavor", "LevelProgress" }) do
+        G.CreateTextBox({ Id = part(key).Id, Text = " " })
+    end
+    G.CreateTextBox({ Id = part("CloseButton", { OnPressedFunctionName = "KeepsakeScreenClose", X = 1700,
+        Y = 1000 }).Id, Text = "Menu_Exit" })
+    G.CreateTextBox({ Id = part("SaveFirstButton", { OnPressedFunctionName = "KeepsakeScreenSaveFirst", X = 1500,
+        Y = 1000, Alpha = 0 }).Id, Text = "Menu_SaveKeepsake" })
+    local keepsakes = {
+        { Gift = "KeepsakeG", Unlocked = true, Data = { Name = "KeepsakeG", RarityText = "KeepsakeRank3", Chambers = 2 },
+            Notes = { "InactiveTip" } },
+        { Gift = "KeepsakeA", Unlocked = true, Data = { Name = "KeepsakeA", RarityText = "KeepsakeRank3",
+            SignoffText = "KeepsakeSignoff" } },
+        { Gift = "KeepsakeC", Unlocked = true, Blocked = true, Data = { Name = "KeepsakeC", RarityText = "KeepsakeRank3",
+            Chambers = 5 } },
+        { Gift = "KeepsakeZ", Unlocked = false, Data = { Name = "KeepsakeZ" } },
+    }
+    for i, keepsake in ipairs(keepsakes) do
+        local key = "UpgradeToggle" .. i
+        local button = part(key, {
+            Data = { Gift = keepsake.Gift, Unlocked = keepsake.Unlocked }, TraitData = keepsake.Data,
+            ButtonKey = key, Screen = screen, Blocked = keepsake.Blocked,
+            OnPressedFunctionName = keepsake.Blocked and "BlockedKeepsakePresentation" or "HandleUpgradeToggle",
+            OnMouseOverFunctionName = "MouseOverKeepsake", OnMouseOffFunctionName = "MouseOffKeepsake",
+            X = 100 * i, Y = 100,
+        })
+        if keepsake.Unlocked then
+            G.CreateTextBox({ Id = button.Id, Text = keepsake.Data.Name, UseDescription = true, Color = { 0, 0, 0, 0 },
+                LuaKey = "TooltipData", LuaValue = keepsake.Data })
+            for _, note in ipairs(keepsake.Notes or {}) do
+                G.CreateTextBox({ Id = button.Id, Text = note, UseDescription = true, Color = { 0, 0, 0, 0 } })
+            end
+        end
+    end
+    -- The game puts its cursor on the equipped keepsake, which hovers it.
+    G.MouseOverKeepsake(screen.Components.UpgradeToggle2)
+    G.ActiveScreens.KeepsakeRack = screen
+    G.ActiveScreenOrder[#G.ActiveScreenOrder + 1] = "KeepsakeRack"
+    return screen
+end
+
 function ui.open_talents(sim, read_only)
     local G = sim.G
     local tree = {

@@ -71,6 +71,32 @@ test("rows wire left and right, and keyed rows keep the column", function()
     eq(r.nodes.a2.count, 2)
 end)
 
+test("a grid moves by column, into a shorter row's last cell, with no positions", function()
+    setup()
+    local b = builder.new()
+    local function cells(...)
+        local list = {}
+        for _, key in ipairs({ ... }) do
+            list[#list + 1] = { key = key, control = item(key:upper()) }
+        end
+        return list
+    end
+    b:grid("g", { cells("a1", "a2", "a3"), cells("b1", "b2") })
+    b:add("close", controls.button({ label = "Close" }))
+    b:add("info", controls.button({ label = "Info" }))
+    local r = b:build()
+    eq(edge(r, "a2", "down"), "b2")
+    eq(edge(r, "a3", "down"), "b2", "the shorter row's last cell")
+    eq(edge(r, "b1", "up"), "a1")
+    eq(edge(r, "b2", "right"), nil)
+    eq(edge(r, "a3", "right"), nil)
+    eq(edge(r, "b2", "down"), "close")
+    eq(edge(r, "close", "up"), "b1")
+    eq(r.nodes.a2.index, nil)
+    eq(r.nodes.b1.count, nil)
+    eq(r.nodes.close.count, 2, "the controls after it are numbered as before")
+end)
+
 test("a land group is numbered apart from the controls after it", function()
     setup()
     local b = builder.new()

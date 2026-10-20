@@ -71,11 +71,14 @@ function game.useable(id)
     return id ~= nil and useable ~= nil and useable({ Id = id }) == true
 end
 
--- Whether a component is shown: not faded out (its last SetAlpha, else its
--- starting Alpha).
+-- Whether a component is shown: not faded out (its last SetAlpha, else the
+-- alpha it was made fading to, else its starting Alpha).
 function game.visible(component)
     local alpha = textboxes.alpha(component.Id)
     if alpha == nil then
+        alpha = component.AlphaTarget
+    end
+    if type(alpha) ~= "number" then
         alpha = type(component.Alpha) == "number" and component.Alpha or 1
     end
     return alpha > 0

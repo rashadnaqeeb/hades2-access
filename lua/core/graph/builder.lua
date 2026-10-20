@@ -14,6 +14,8 @@
 --   row of its own, so a plain list needs no rows.
 -- - Raw mode: node() and connect() for any topology (grids).
 -- - columns(): side-by-side lists (a screen's items, its buttons beside).
+-- - grid(): rows of cells moved through as the game's own grids are, with
+--   no "n of m" (counts tell little in a grid).
 -- Beside these:
 -- - context(key, label) ... pop() wraps controls in a level that cannot be
 --   focused, announced when focus enters it from outside ("Boons, list").
@@ -160,10 +162,12 @@ end
 
 -- Menu mode -----------------------------------------------------------------------
 
--- Opens a row. Rows sharing a non-nil key keep the column moving up and down.
-function Builder:row(key)
+-- Opens a row. Rows sharing a non-nil key keep the column moving up and down
+-- (into a shorter row, its last control). options: positions (false: its
+-- controls get no "n of m").
+function Builder:row(key, options)
     assert(not self.open_row, "graph: a row is already open")
-    self.open_row = { key = key, items = {} }
+    self.open_row = { key = key, items = {}, positions = not (options and options.positions == false) }
     return self
 end
 
@@ -187,6 +191,21 @@ function Builder:add(key, control)
         items[#items + 1] = node
     else
         add_row(self, { items = { node } })
+    end
+    return self
+end
+
+-- A grid: rows, each a list of { key, control }, top first. Left and right
+-- move within a row, up and down to the same column of the next row (or
+-- its last control, when shorter); the rows above and below wire to it as
+-- to any menu row. key names the grid. Its controls get no "n of m".
+function Builder:grid(key, rows)
+    for _, cells in ipairs(rows) do
+        self:row("grid:" .. key, { positions = false })
+        for _, cell in ipairs(cells) do
+            self:add(cell.key, cell.control)
+        end
+        self:end_row()
     end
     return self
 end
@@ -266,8 +285,8 @@ end
 -- Building ------------------------------------------------------------------------------
 
 local function vertical_target(from, to, pos)
-    if from.key ~= nil and from.key == to.key and to.items[pos] then
-        return to.items[pos].key
+    if from.key ~= nil and from.key == to.key then
+        return (to.items[pos] or to.items[#to.items]).key
     end
     return to.items[1].key
 end
@@ -361,13 +380,15 @@ end
 -- "n of m": a row of several controls is numbered within the row; a
 -- control alone on its row is numbered among the controls sharing its
 -- parent and land group (a list of boons and the buttons below it count
--- apart). Raw nodes get no position.
+-- apart). Raw nodes and rows made without positions (grids) get none.
 local function stamp_positions(self)
     local groups, order = {}, {}
     for _, row in ipairs(self.rows) do
         if #row.items > 1 then
-            stamp(row.items)
-        else
+            if row.positions ~= false then
+                stamp(row.items)
+            end
+        elseif row.positions ~= false then
             local node = row.items[1]
             if not (node.parent and node.parent.no_child_positions) then
                 local group_key = (node.parent and node.parent.key or "") .. "\0"
