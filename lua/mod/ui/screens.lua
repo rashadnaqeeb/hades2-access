@@ -82,7 +82,8 @@ local speech = require("mod.speech")
 -- The adapters, by file in mod/ui/screens.
 local ADAPTERS = { "upgrade_choice", "boon_info", "dialog", "trait_tray", "spell_screen", "talent_screen",
     "keepsake_rack", "meta_upgrade_cards", "meta_upgrade_upgrades",
-    "weapon_shop", "shrine", "cosmetics_shop" }
+    "weapon_shop", "shrine", "cosmetics_shop",
+    "bounty_board" }
 
 local NOT_READY_WARNING = 3
 
@@ -435,6 +436,13 @@ function screens.load(input, host)
             nav:arrow(dir)
         end, true)
     end
+    -- Home and End: the top and bottom of the list, or of the column.
+    action(input, "ui.top", { "Home" }, function()
+        nav:jump("up")
+    end)
+    action(input, "ui.bottom", { "End" }, function()
+        nav:jump("down")
+    end)
     action(input, "ui.activate", { "Return", "Space", "PadSouth" }, function()
         nav:invoke("activate")
     end)

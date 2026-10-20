@@ -219,6 +219,33 @@ function Graph:move(dir)
     return res
 end
 
+-- Moves as far as the edges in one direction go: the top or bottom of a
+-- list, or of a column in columns and tables (their up and down edges
+-- stay in the column). A loop of edges stops where it would come back.
+function Graph:jump(dir)
+    if not self:rerender() then
+        return result(nil)
+    end
+    local node = self:node()
+    local res = result(node)
+    local dest, seen = node, {}
+    while dest and not seen[dest] do
+        seen[dest] = true
+        local edge = dest.edges[dir]
+        local next_node = edge and self.current.nodes[edge.to]
+        if not next_node or seen[next_node] then
+            break
+        end
+        dest = next_node
+    end
+    if not dest or dest == node then
+        return res
+    end
+    self:set(dest)
+    res.to, res.moved = dest, true
+    return res
+end
+
 -- Whether a node is a group or inside one.
 function keygraph.in_tree(node)
     while node do

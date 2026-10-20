@@ -279,6 +279,14 @@ function Nav:arrow(dir)
     after_move(self, self.graph:move(dir))
 end
 
+-- Home and End: as far up or down as the screen goes ("up", "down").
+function Nav:jump(dir)
+    if not self.graph then
+        return
+    end
+    after_move(self, self.graph:jump(dir))
+end
+
 -- Runs a behavior of the focused control, such as "activate". Says so
 -- when the control has none.
 function Nav:invoke(name)

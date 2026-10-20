@@ -9,7 +9,7 @@ local ui = {}
 
 -- macOS key codes.
 ui.KEY = { Down = 125, Up = 126, Right = 124, Left = 123, Return = 36, Space = 49, Escape = 53, S = 1,
-    Backspace = 51, Tab = 48, M = 46 }
+    Backspace = 51, Tab = 48, M = 46, Home = 115, End = 119 }
 
 ui.TEXT = {
     MenuTitle = { "Boon of Zeus" },
@@ -112,6 +112,19 @@ ui.TEXT = {
     DecorB = { "Dais, Stone", "Plain Decor: Stone platform." },
     DecorC = { "Dais, Morbid", "Alt Decor: Chthonic platform." },
     CosmeticsPoints = { "Kudos" },
+    PackageBountyDefault = { "The Chaos Trials", "Within the Stone are ways to influence reality." },
+    TrialA = { "Trial of Vigor", "Scour the depths of Oceanus." },
+    TrialA_Short = { "Trial of Vigor" },
+    TrialB = { "Trial of Origin", "Cleanse the woods of Erebus." },
+    BiomeG = { "Oceanus" },
+    BiomeF = { "Erebus" },
+    StaffSelfHitAspect = { "Aspect of Momus" },
+    WeaponStaffSwing = { "Witch's Staff" },
+    KeepsakeG2 = { "Blackened Fleece" },
+    BountyBoard_RandomWeapon = { "Random Weapon" },
+    BountyBoard_ClearMessageStreaks = { "current streak: {$TempTextData.CurrentStreak}        best streak: {$TempTextData.BestStreak}" },
+    StarDust = { "Star Dust" },
+    MetaCurrency = { "Bones" },
 }
 
 -- The game's Confirm and Cancel controls: Enter and Escape, A and B; and
@@ -1002,6 +1015,41 @@ function ui.open_cosmetics(sim)
     G.CosmeticShopUpdateVisibility(screen)
     G.ActiveScreens.CosmeticsShop = screen
     G.ActiveScreenOrder[#G.ActiveScreenOrder + 1] = "CosmeticsShop"
+    return screen
+end
+
+-- The Chaos Trials, one a page: Trial of Vigor not yet cleared, then
+-- Trial of Origin cleared once, with trials repeatable.
+function ui.open_bounty_board(sim)
+    local G = sim.G
+    G.GameState.WorldUpgrades = { WorldUpgradeWeaponUpgradeSystem = true, WorldUpgradeBountyBoardRepeat = true }
+    G.GameState.PackagedBountyClears = { TrialB = 1 }
+    G.ConsumableData = { StarDrop = { AddResources = { StarDust = 1 } }, BonesDrop = { AddResources = { MetaCurrency = 50 } } }
+    local trials = {
+        { Name = "TrialA", Text = "TrialA_Short", DifficultyRating = 2, StartingBiome = "G", WeaponKitName = "WeaponStaffSwing",
+            WeaponUpgradeName = "StaffSelfHitAspect", KeepsakeName = "KeepsakeG2", ForcedReward = "StarDrop" },
+        { Name = "TrialB", DifficultyRating = 1, StartingBiome = "F", RandomWeaponKitNames = { "WeaponStaffSwing" },
+            ForcedReward = "StarDrop", ForcedRewardRepeat = "BonesDrop" },
+    }
+    G.GameState.PackagedBountyClearStreak = { TrialB = 2 }
+    G.GameState.PackagedBountyHighestClearStreak = { TrialB = 3 }
+    local screen = { Name = "BountyBoard", KeepOpen = true, ItemsPerPage = 1, ScrollOffset = 0, NumItems = 2,
+        Components = {} }
+    for i, data in ipairs(trials) do
+        screen.Components["BountyButton" .. i] = { Id = 9500 + i, Data = data, Index = i, Screen = screen,
+            OnPressedFunctionName = "StartPackagedBounty", OnMouseOverFunctionName = "MouseOverBounty", X = 100, Y = 100 * i }
+        G.CreateTextBox({ Id = 9500 + i, Text = data.Text or data.Name })
+    end
+    screen.Components.CloseButton = { Id = 9510, OnPressedFunctionName = "CloseBountyBoardScreen", X = 1700, Y = 1000 }
+    G.CreateTextBox({ Id = 9510, Text = "Menu_Exit" })
+    G.WeaponShopUpdateVisibility = function(live)
+        sim.calls[#sim.calls + 1] = { name = "WeaponShopUpdateVisibility", args = live.ScrollOffset }
+    end
+    G.MouseOverBounty = function(button)
+        screen.MouseOverButton = button
+    end
+    G.ActiveScreens.BountyBoard = screen
+    G.ActiveScreenOrder[#G.ActiveScreenOrder + 1] = "BountyBoard"
     return screen
 end
 

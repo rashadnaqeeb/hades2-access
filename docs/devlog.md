@@ -419,3 +419,13 @@ Enemies are not listed. Things the player can salute but not use are listed wher
 - CosmeticsShop makes buttons only for the page shown (five), recreating them on each scroll. Its items are read from their data instead (screen.AvailableItems, then PurchasedItems: the name, the description and the `<name>_Flavor` description are the game's entries), so all of them are one list; landing on one sets ScrollOffset and calls the game's CosmeticShopUpdateVisibility when its button is not shown, then hovers it. A stale `<name>Button` lingers in Components after a scroll; the live ones are those in screen.ButtonIds.
 - Decision (player): an item for sale reads its price (and can't afford); a bought one whether it is placed (GameState.WorldUpgrades). Pressing a placed removable one takes it away, an away one places it again for free; buying, placing and taking away all close the shop and open it again, so the item pressed is where focus starts in the new one.
 - Flavor entries have only a description, so `gametext.has` (which asks for a name) does not find them.
+
+### 2026-10-21: Home and End
+
+- Decision (player): Home and End go to the top and bottom of every screen the mod reads; in columns and tables, of the column. They follow the up or down edges as far as they go (`keygraph` `jump`), so every layout gets it from its own wiring: a list's first and last control (the buttons below it count), a column's ends, a grid's column down to the buttons beneath. Already there, the edge sound plays. The C++ menus (pause, settings) are the game's own and are not covered.
+
+### 2026-10-21: the Chaos Trials
+
+- The Pitch-Black Stone (BountyBoard) makes a button for every trial and pages them as the Silver Pool does (WeaponShopUpdateVisibility, ten a page), so landing turns the page in the same way. Everything its panel shows is the trial's data (BountyData), so each trial is read from it, in a fixed order (decision, player: organised, not jumbled): name, "intensity n of 5" (DifficultyRating, the eyes), description, then labelled lines for the region, weapon (the aspect once aspects are unlocked, as the panel does) and keepsake, the reward and the clear record (clears and best time, or streaks for a random weapon). Trials have no flavor text.
+- The panel's reward line draws the resource with `{!TempTextData.Icon}`, an icon named by a variable, which cannot be spoken; the reward is worked out from the drop as MouseOverBounty does and spoken as a price.
+- A trial's data sets more than the panel shows (Arcana, starting boons, vows); only what the screen shows is read.

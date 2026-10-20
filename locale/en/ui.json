@@ -49,5 +49,10 @@
   "oath.fear_down": "-{n} Fear",
   "oath.maxed": "maxed",
   "state.placed": "placed",
-  "state.not_placed": "not placed"
+  "state.not_placed": "not placed",
+  "trial.intensity": "intensity {n} of 5",
+  "trial.region": "region: {name}",
+  "trial.weapon": "weapon: {name}",
+  "trial.keepsake": "keepsake: {name}",
+  "trial.reward": "reward: {reward}"
 }

@@ -427,3 +427,47 @@ test("tooltips wait for the delay the hook gives, and none without it", function
     nav:tick(5)
     eq(spoken, { "A", "about A", "A" })
 end)
+
+test("Home and End go to the top and bottom of a list, or of the column in columns and grids", function()
+    setup()
+    local function cells(...)
+        local list = {}
+        for _, key in ipairs({ ... }) do
+            list[#list + 1] = { key = key, control = item(key:upper()) }
+        end
+        return list
+    end
+    local nav, spoken = nav_fixture(function(b)
+        b:grid("g", { cells("a1", "a2"), cells("b1", "b2"), cells("c1", "c2") })
+        b:add("close", controls.button({ label = "Close" }))
+    end)
+    nav:tick(1)
+    nav:arrow("right")
+    nav:jump("down")
+    eq(spoken[#spoken], "! Close, button", "the bottom of the screen, below the grid")
+    nav:jump("up")
+    eq(spoken[#spoken], "! A1", "the top, in the column entered from below")
+    nav:arrow("right")
+    nav:arrow("down")
+    nav:jump("down")
+    eq(spoken[#spoken], "! Close, button")
+    local count = #spoken
+    nav:jump("down")
+    eq(#spoken, count, "already at the bottom: nothing to say")
+
+    local columns, said = nav_fixture(function(b)
+        b:columns("cols", {
+            cells("x", "y", "z"),
+            cells("p", "q"),
+        })
+    end)
+    columns:tick(1)
+    columns:arrow("right")
+    columns:jump("down")
+    eq(said[#said], "! Q, 2 of 2", "stays in its column")
+    columns:arrow("left")
+    columns:jump("down")
+    eq(said[#said], "! Z, 3 of 3")
+    columns:jump("up")
+    eq(said[#said], "! X, 1 of 3")
+end)
