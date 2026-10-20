@@ -81,7 +81,7 @@ local function reward(data)
         drop = consumables[data.ForcedReward]
     end
     local price = type(drop) == "table" and resources.price(drop.AddResources)
-    return price and message.t("trial.reward", { reward = price }) or nil
+    return price and message.t("item.reward", { reward = price }) or nil
 end
 
 local function clear_record(data)

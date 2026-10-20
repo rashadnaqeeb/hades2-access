@@ -130,6 +130,15 @@ ui.TEXT = {
     SpellA = { "Fated Intervention", "Beseech the Three Fates." },
     SpellB = { "Doomed Beckoning", "Beseech Moros." },
     PlantFMoly = { "Moly" },
+    QuestA = { "Power Beyond Legend", "Earn the rarest blessings." },
+    QuestB = { "Unfinished Business", "Aid a great tactician." },
+    QuestC = { "Bearing Dark Gifts", "Win with each Aspect." },
+    LegendA = { "Shocking Loss" },
+    LegendB = { "Fire Away" },
+    QuestAspectA = { "Aspect of Circe" },
+    Unknown = { "???" },
+    QuestBDone = { "Keep Faith in Odysseus" },
+    SuperGiftPoints = { "Ambrosia" },
 }
 
 -- The game's Confirm and Cancel controls: Enter and Escape, A and B; and
@@ -1087,6 +1096,47 @@ function ui.open_ghost_admin(sim)
     G.MouseOverGhostAdminItem = function() end
     G.ActiveScreens.GhostAdmin = screen
     G.ActiveScreenOrder[#G.ActiveScreenOrder + 1] = "GhostAdmin"
+    return screen
+end
+
+-- The Fated List, two a page: Power Beyond Legend fulfilled (both its
+-- boons found), Bearing Dark Gifts under way (2 of 3 wins, one aspect not
+-- found yet, shown as ???), Unfinished Business claimed.
+function ui.open_quest_log(sim)
+    local G = sim.G
+    G.GameState.QuestStatus = { QuestB = "CashedOut" }
+    G.GameState.TraitsTaken = { LegendA = true, LegendB = true }
+    G.GameState.Wins = 2
+    G.GameState.AspectsWon = { QuestAspectA = true }
+    G.IsGameStateEligible = function(data)
+        return data.Name ~= "QuestC"
+    end
+    local quests = {
+        { Name = "QuestA", RewardResourceName = "SuperGiftPoints", RewardResourceAmount = 4,
+            CompleteGameStateRequirements = { { Path = { "GameState", "TraitsTaken" }, HasAll = { "LegendA", "LegendB" } } } },
+        { Name = "QuestC", RewardResourceName = "SuperGiftPoints", RewardResourceAmount = 1, IncompleteName = "Unknown",
+            CompleteGameStateRequirements = {
+                { Path = { "GameState", "Wins" }, Comparison = ">=", Value = 3 },
+                { Path = { "GameState", "AspectsWon" }, HasAll = { "QuestAspectA", "QuestAspectB" } },
+            } },
+        { Name = "QuestB", CustomCompleteString = "QuestBDone" },
+    }
+    local screen = { Name = "QuestLog", KeepOpen = true, ItemsPerPage = 2, ScrollOffset = 0, NumItems = 3, Components = {} }
+    for i, data in ipairs(quests) do
+        screen.Components["QuestButton" .. i] = { Id = 9700 + i, Data = data, Index = i, Screen = screen, X = 100, Y = 100 * i,
+            OnPressedFunctionName = i == 1 and "CashOutQuest" or nil, OnMouseOverFunctionName = "MouseOverQuest" }
+        G.CreateTextBox({ Id = 9700 + i, Text = data.Name })
+    end
+    screen.Components.CloseButton = { Id = 9710, OnPressedFunctionName = "CloseQuestLogScreen", X = 1700, Y = 1000 }
+    G.CreateTextBox({ Id = 9710, Text = "Menu_Exit" })
+    G.QuestLogUpdateVisibility = function(live)
+        sim.calls[#sim.calls + 1] = { name = "QuestLogUpdateVisibility", args = live.ScrollOffset }
+    end
+    G.MouseOverQuest = function(button)
+        screen.SelectedButton = button
+    end
+    G.ActiveScreens.QuestLog = screen
+    G.ActiveScreenOrder[#G.ActiveScreenOrder + 1] = "QuestLog"
     return screen
 end
 

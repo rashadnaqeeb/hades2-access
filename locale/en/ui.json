@@ -54,6 +54,12 @@
   "trial.region": "region: {name}",
   "trial.weapon": "weapon: {name}",
   "trial.keepsake": "keepsake: {name}",
-  "trial.reward": "reward: {reward}",
-  "state.cast": "cast"
+  "state.cast": "cast",
+  "item.reward": "reward: {reward}",
+  "quest.done": "done",
+  "quest.not_done": "not done",
+  "quest.count": "{current} of {goal}",
+  "quest.claimed": "claimed",
+  "quest.fulfilled": "fulfilled",
+  "quest.unknown": "unknown"
 }
