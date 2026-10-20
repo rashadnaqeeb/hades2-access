@@ -89,3 +89,15 @@ test("a line ending in a full-width mark needs no sentence break", function()
     eq(text.clean("恢复生命\n下一次"), "恢复生命。下一次")
     locale.clear()
 end)
+
+test("an icon's words inside brackets leave no space at the bracket", function()
+    local result = text.clean("{CF} INSIGHTS {#StatFormat}\\[{$TempTextData.Amount}{!Icons.CardUpgradePoints}\\]",
+        function(kind, name)
+            if kind == "var" then
+                return "11"
+            elseif kind == "icon" then
+                return "Moon Dust"
+            end
+        end)
+    eq(result, "INSIGHTS [11 Moon Dust]")
+end)

@@ -37,6 +37,7 @@ local gametext = require("mod.gametext")
 local locale = require("core.locale")
 local log = require("core.log")
 local message = require("core.message")
+local resources = require("mod.resources")
 
 local things = {}
 
@@ -372,26 +373,9 @@ local function enemies_block_loot()
     return false
 end
 
--- What a ware costs: each resource's amount and the game's short name for
--- it ("150 Gold"), from the live price after any discount.
+-- What a ware costs, from the live price after any discount.
 local function price(object)
-    local costs = type(object) == "table" and object.ResourceCosts or nil
-    if type(costs) ~= "table" then
-        return nil
-    end
-    local resources = global("ResourceData")
-    local names = {}
-    for name in pairs(costs) do
-        names[#names + 1] = name
-    end
-    table.sort(names)
-    local parts = {}
-    for _, name in ipairs(names) do
-        local data = type(resources) == "table" and resources[name] or nil
-        local text = type(data) == "table" and data.CostTextId or name
-        parts[#parts + 1] = t("state.price", { n = costs[name], resource = game_name(text, name) })
-    end
-    return #parts > 0 and message.join("list", table.unpack(parts)) or nil
+    return resources.price(type(object) == "table" and object.ResourceCosts or nil)
 end
 
 local function map_state()

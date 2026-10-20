@@ -1,0 +1,76 @@
+-- The Altar of Ashes: its cards in a grid, the Grasp and the sets below,
+-- and Insights, each read from the panel hovering fills; Enter is left to
+-- the game, which switches views with it.
+
+local ui = dofile("tests/ui.lua")
+local setup, press = ui.setup, ui.press
+
+local function said(sim)
+    return sim.spoken[#sim.spoken]
+end
+
+test("the cards open with the set and Grasp, on the card the game's cursor is on", function()
+    local sim = setup()
+    ui.open_altar(sim, "cards")
+    sim.host.tick(0.016, 0)
+    eq(sim.spoken, { "! Set 2, 1 of 10 Grasp", "The Sorceress, Rank II, 1 Grasp, active, Moves are faster." })
+end)
+
+test("a locked card reads its price, a hidden one how to reveal it, an awakening its condition", function()
+    local sim = setup()
+    ui.open_altar(sim, "cards")
+    sim.host.tick(0.016, 0)
+    press(sim, "Right")
+    eq(said(sim), "! The Huntress, 1 Ashes, 2 Grasp, locked, Strikes harder.")
+    press(sim, "Down")
+    eq(said(sim), "! Unrevealed, Unlock an adjacent Card to reveal this")
+    press(sim, "Left")
+    eq(said(sim), "! The Moon, Rank I, 0 Grasp, inactive, Hex charges. Awakening: Activate 2 Cards.")
+end)
+
+test("below the cards: the Grasp, the sets in a row, then the buttons", function()
+    local sim = setup()
+    ui.open_altar(sim, "cards")
+    sim.host.tick(0.016, 0)
+    press(sim, "Down")
+    press(sim, "Down")
+    eq(said(sim), "! 1 of 10 Grasp, MAX")
+    press(sim, "Down")
+    eq(said(sim), "! Set 1, 1 of 2")
+    press(sim, "Right")
+    eq(said(sim), "! Set 2, current, 2 of 2")
+    press(sim, "Down")
+    eq(said(sim), "! Enter INSIGHTS, button, 1 of 2")
+end)
+
+test("activating a card says whether it is active and the Grasp in use", function()
+    local sim = setup()
+    ui.open_altar(sim, "cards")
+    sim.host.tick(0.016, 0)
+    press(sim, "Space")
+    eq(said(sim), "! inactive, 0 of 10 Grasp")
+end)
+
+test("a change of set is spoken, and Enter is left to the game", function()
+    local sim = setup()
+    local screen = ui.open_altar(sim, "cards")
+    sim.host.tick(0.016, 0)
+    sim.host.tick(0.016, 0)
+    ok(not sim.swallowed:find("k36:0", 1, true), sim.swallowed)
+    ok(sim.swallowed:find("k49:0", 1, true), "Space still activates")
+    sim.G.MetaUpgradeCardScreenNextLayout(screen)
+    sim.host.tick(0.016, 0)
+    eq(said(sim), "! Set 1, 1 of 10 Grasp")
+end)
+
+test("Insights reads each card's next rank, its cost or MAX", function()
+    local sim = setup()
+    ui.open_altar(sim, "insights")
+    sim.host.tick(0.016, 0)
+    eq(sim.spoken, { "! Insights, 11 Moon Dust", "The Sorceress, Rank II, 3 Moon Dust, Moves are much faster." })
+    press(sim, "Down")
+    eq(said(sim), "! The Moon, Rank I, MAX, Hex charges. Awakening: Activate 2 Cards.")
+    press(sim, "Up")
+    press(sim, "Space")
+    eq(said(sim), "! Rank III, MAX")
+end)

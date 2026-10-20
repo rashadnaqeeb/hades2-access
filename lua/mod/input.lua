@@ -33,7 +33,8 @@ local taken = {}
 local REPEAT_DELAY = 0.4
 local REPEAT_INTERVAL = 0.1
 
--- Returns the live categories, most specific first. The screen manager
+-- fn returns the live categories, most specific first, and optionally the
+-- key and pad names (core.keys) left to the game. The screen manager
 -- replaces this.
 function input.set_categories(fn)
     categories = fn
@@ -101,11 +102,16 @@ local function in_spec(item)
 end
 
 function input.tick()
-    local current = categories()
-    local key = table.concat(current, " ")
+    local current, released = categories()
+    released = released or {}
+    local key = table.concat(current, " ") .. "|" .. table.concat(released, " ")
     if key ~= live_key then
         live_key = key
-        live = registry:live(current)
+        local set = {}
+        for _, name in ipairs(released) do
+            set[name] = true
+        end
+        live = registry:live(current, set)
         spec = registry:swallow_spec(live, keymap.code)
     end
     native.set_swallowed(with_taken(spec))

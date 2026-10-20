@@ -82,3 +82,31 @@ test("unknown ids are empty unless literal", function()
     eq(r:text("Nope"), "")
     eq(r:text("120 {!Icons.Currency}", { literal = true }), "120")
 end)
+
+test("an icon naming the entry being read is dropped, as a keyword's own name shows it", function()
+    local entries = {
+        ExtraChance = { "{!Icons.ExtraChance} Death Defiance" },
+        LastStand = { "Death", "You have {$TooltipData.N} {$Keywords.ExtraChance}." },
+        Restore = { "Restore +1{!Icons.ExtraChance}" },
+    }
+    local r
+    r = gametext.new({
+        entry = function(id)
+            local entry = entries[id]
+            if entry then
+                return entry[1], entry[2]
+            end
+        end,
+        global = function(name)
+            return ({ Keywords = { ExtraChance = "ExtraChance" } })[name]
+        end,
+        icon = function(name, reading)
+            if name == "ExtraChance" and not reading.ExtraChance then
+                return r:text("ExtraChance")
+            end
+        end,
+    })
+    eq(r:text("LastStand", { description = true, data = { TooltipData = { N = "+3" } } }), "You have +3 Death Defiance.")
+    eq(r:text("Restore"), "Restore +1 Death Defiance")
+    eq(r:text("ExtraChance"), "Death Defiance")
+end)

@@ -209,7 +209,7 @@ test("a save slot reads its number, summary and God Mode, and its delete button 
     focus(sim, "button", "ProfileButton", "Profile2", summary, "", "", "2")
     eq(sim.spoken, { "! Slot 2, region: EREBUS. nights: 128, God Mode: off, button" })
     focus(sim, "button", "ProfileButton", "", "( Empty Save Slot )", "", "", "3")
-    eq(sim.spoken, { "! Slot 3, ( Empty Save Slot ), button" })
+    eq(sim.spoken, { "! Slot 3, (Empty Save Slot), button" })
     focus(sim, "button", "DeleteButton", "", "", "", "", "1")
     eq(sim.spoken, { "! Delete slot 1, button" })
 end)
@@ -238,7 +238,7 @@ test("the first focus on a new screen is spoken once it holds, so a passing one 
     eq(sim.spoken, {})
     sim.time = 10.4
     sim.host.tick(0.016, 0)
-    eq(sim.spoken, { "! Slot 3, ( Empty Save Slot ), button" })
+    eq(sim.spoken, { "! Slot 3, (Empty Save Slot), button" })
 end)
 
 

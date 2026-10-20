@@ -70,14 +70,16 @@ local function chord_id(key, mods)
 end
 
 -- The live chords for categories in priority order: chord id -> action.
-function Registry:live(categories)
+-- released: a set of key and pad names left to the game (their chords
+-- without modifiers are not live), or nil.
+function Registry:live(categories, released)
     local live = {}
     for _, category in ipairs(categories) do
         for _, action in ipairs(self.actions) do
             if action.category == category then
                 for _, chord in ipairs(action.chords) do
                     local id = chord_id(chord.key, chord.mods)
-                    if live[id] == nil then
+                    if live[id] == nil and not (released and released[chord.key] and chord.mods == 0) then
                         live[id] = action
                     end
                 end

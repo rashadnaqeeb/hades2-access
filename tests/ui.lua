@@ -80,6 +80,21 @@ ui.TEXT = {
     InactiveTip = { "", "Inactive" },
     Keepsake_Level_Progress = { "Clear {$TempTextData.Chambers} Encounters with this to rank up!" },
     Keepsake_Level_Progress_Max = { " " },
+    ArcanaA = { "The Sorceress", "Moves are faster." },
+    ArcanaAUp = { "", "Moves are much faster." },
+    ArcanaB = { "The Huntress", "Strikes harder." },
+    ArcanaC = { "The Moon", "Hex charges." },
+    MoonAwakening = { "Awakening: Activate {$TooltipData.Requirement} Cards." },
+    MetaRank1 = { "{!Icons.MetaRank1_Icon}" },
+    MetaRank2 = { "{!Icons.MetaRank2_Icon}" },
+    ShrineLevel1 = { "Rank I" },
+    ShrineLevel2 = { "Rank II" },
+    MetaUpgrade_Hidden = { "Unlock an adjacent Card to reveal this" },
+    Max_MetaUpgrade = { "MAX" },
+    MetaCardPointsCommon = { "Ashes" },
+    CardUpgradePoints = { "Moon Dust" },
+    MetaUpgradeMem_UpgradeMode = { "{CF} INSIGHTS" },
+    MetaUpgradeMem_ExitUpgradeMode = { "{CF} RETURN" },
 }
 
 -- The game's Confirm and Cancel controls: Enter and Escape, A and B; and
@@ -645,6 +660,137 @@ function ui.open_keepsake_rack(sim)
     G.MouseOverKeepsake(screen.Components.UpgradeToggle2)
     G.ActiveScreens.KeepsakeRack = screen
     G.ActiveScreenOrder[#G.ActiveScreenOrder + 1] = "KeepsakeRack"
+    return screen
+end
+
+-- The Altar of Ashes in either view (view: "cards" or "insights"), as
+-- OpenMetaUpgradeCardScreen and OpenMetaUpgradeCardUpgradeScreen draw it:
+-- a 2 by 2 grid of The Sorceress (active, rank 2, upgradable), The Huntress
+-- (revealed, locked), The Moon (inactive, at its top rank, with an
+-- awakening condition) and a hidden card; then the Grasp, two sets and the
+-- view's buttons.
+function ui.open_altar(sim, view)
+    local G = sim.G
+    G.MetaUpgradeCardData = {
+        ArcanaA = { Cost = 1, UpgradeResourceCost = { { CardUpgradePoints = 1 }, { CardUpgradePoints = 3 } } },
+        ArcanaB = { Cost = 2, ResourceCost = { MetaCardPointsCommon = 1 }, UpgradeResourceCost = {} },
+        ArcanaC = { Cost = 0, UpgradeResourceCost = {}, AutoEquipText = "MoonAwakening" },
+        ArcanaD = { Cost = 4, UpgradeResourceCost = {} },
+    }
+    G.GameState.MetaUpgradeState = {
+        ArcanaA = { Unlocked = true, Equipped = true, Level = 2 },
+        ArcanaB = { Level = 1 }, ArcanaC = { Unlocked = true, Level = 1 }, ArcanaD = { Level = 1 },
+    }
+    G.GameState.CurrentMetaUpgradeLayout = 2
+    G.GetMetaUpgradeLevel = function(name)
+        return G.GameState.MetaUpgradeState[name].Level
+    end
+    G.GetCurrentMetaUpgradeCost = function()
+        local total = 0
+        for name, state in pairs(G.GameState.MetaUpgradeState) do
+            total = total + (state.Equipped and G.MetaUpgradeCardData[name].Cost or 0)
+        end
+        return total
+    end
+    G.GetMaxMetaUpgradeCost = function()
+        return 10
+    end
+    G.GetCurrentMetaUpgradeLimitLevel = function()
+        return 3
+    end
+    G.MetaUpgradeCostData = { MetaUpgradeLevelData = {} }
+    G.GetResourceAmount = function()
+        return 11
+    end
+    local insights = view == "insights"
+    local screen = { Name = insights and "MetaUpgradeCardUpgradeLayout" or "MetaUpgradeCardLayout", KeepOpen = true,
+        ZoomLevel = 2, Components = {} }
+    local next_id = 6000
+    local function part(key, fields)
+        next_id = next_id + 1
+        local component = fields or {}
+        component.Id = next_id
+        screen.Components[key] = component
+        return component
+    end
+    for _, key in ipairs({ "MetaUpgradeCardTitle", "MetaUpgradeCardText", "MetaUpgradeCardAutoEquipText",
+        "MetaUpgradeCardFlavorText" }) do
+        G.CreateTextBox({ Id = part(key).Id, Text = " " })
+    end
+    local function select(_, button)
+        local parts = screen.Components
+        screen.SelectedButton = button
+        G.ModifyTextBox({ Id = parts.MetaUpgradeCardTitle.Id, Text = button.CardName })
+        local text = button.CardName
+        if insights and G.MetaUpgradeCardData[button.CardName].UpgradeResourceCost[G.GetMetaUpgradeLevel(text)] then
+            text = text .. "Up"
+        end
+        G.ModifyTextBox({ Id = parts.MetaUpgradeCardText.Id, Text = text, UseDescription = true,
+            LuaKey = "TooltipData", LuaValue = { Requirement = 2 } })
+        local awakening = G.MetaUpgradeCardData[button.CardName].AutoEquipText
+        if awakening then
+            G.ModifyTextBox({ Id = parts.MetaUpgradeCardAutoEquipText.Id, Text = awakening, LuaKey = "TooltipData",
+                LuaValue = { Requirement = 2 }, FadeTarget = 1 })
+        else
+            G.ModifyTextBox({ Id = parts.MetaUpgradeCardAutoEquipText.Id, FadeTarget = 0 })
+        end
+    end
+    G.MouseOverMetaUpgrade = function(button)
+        select(screen, button)
+    end
+    G.MouseOverUpgradeMetaUpgrade = G.MouseOverMetaUpgrade
+    G.MetaUpgradeCardAction = function(_, button)
+        local state = G.GameState.MetaUpgradeState[button.CardName]
+        if button.CardState == "UNLOCKED" then
+            state.Equipped = not state.Equipped or nil
+        end
+    end
+    G.UpgradeMetaUpgradeCardAction = function(_, button)
+        local state = G.GameState.MetaUpgradeState[button.CardName]
+        if G.MetaUpgradeCardData[button.CardName].UpgradeResourceCost[state.Level] then
+            state.Level = state.Level + 1
+        end
+        select(screen, button)
+    end
+    G.MetaUpgradeCardScreenNextLayout = function()
+        G.GameState.CurrentMetaUpgradeLayout = G.GameState.CurrentMetaUpgradeLayout % 2 + 1
+    end
+    local cards = { { "ArcanaA", "UNLOCKED" }, { "ArcanaB", "LOCKED" }, { "ArcanaC", "UNLOCKED" }, { "ArcanaD", "HIDDEN" } }
+    for i, card in ipairs(cards) do
+        local row, column = math.floor((i - 1) / 2) + 1, (i - 1) % 2 + 1
+        local button = part(row .. "_" .. column .. "MetaUpgrade", {
+            CardName = card[1], CardState = card[2], Row = row, Column = column, Screen = screen,
+            OnPressedFunctionName = insights and "UpgradeMetaUpgradeCardAction" or "MetaUpgradeCardAction",
+            OnMouseOverFunctionName = insights and "MouseOverUpgradeMetaUpgrade" or "MouseOverMetaUpgrade",
+            X = 100 * column, Y = 100 * row,
+        })
+        if card[2] ~= "HIDDEN" then
+            G.CreateTextBox({ Id = button.Id, Text = card[1], UseDescription = true, Color = { 0, 0, 0, 0 },
+                LuaKey = "TooltipData", LuaValue = { Requirement = 2 } })
+            local awakening = G.MetaUpgradeCardData[card[1]].AutoEquipText
+            if awakening then
+                G.CreateTextBox({ Id = button.Id, Text = awakening, Color = { 0, 0, 0, 0 } })
+            end
+        end
+    end
+    if insights then
+        G.CreateTextBox({ Id = part("UpgradeModeButton", { OnPressedFunctionName = "ExitUpgradeMode", X = 1500,
+            Y = 1000 }).Id, Text = "MetaUpgradeMem_ExitUpgradeMode" })
+    else
+        part("MemCostModuleBacking", { OnPressedFunctionName = "IncreaseMetaUpgradeCardLimit", X = 100, Y = 900 })
+        for n = 1, 2 do
+            part("LayoutSet" .. n, { OnPressedFunctionName = "MetaUpgradeCardScreenSelectLayout",
+                MetaUpgradeLayoutNum = n, X = 100 * n, Y = 950 })
+        end
+        G.CreateTextBox({ Id = part("UpgradeModeButton", { OnPressedFunctionName = "EnterUpgradeMode", X = 1500,
+            Y = 1000 }).Id, Text = "MetaUpgradeMem_UpgradeMode" })
+    end
+    G.CreateTextBox({ Id = part("CloseButton", { OnPressedFunctionName = "CloseMetaUpgradeCardScreen", X = 1700,
+        Y = 1000 }).Id, Text = "Menu_Exit" })
+    -- The game puts its cursor on the first unlocked card, which hovers it.
+    select(screen, screen.Components["1_1MetaUpgrade"])
+    G.ActiveScreens[screen.Name] = screen
+    G.ActiveScreenOrder[#G.ActiveScreenOrder + 1] = screen.Name
     return screen
 end
 

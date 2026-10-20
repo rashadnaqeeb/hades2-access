@@ -26,7 +26,6 @@
   "exit.main_grounds": "Main grounds",
   "exit.training_grounds": "Training grounds",
   "state.equipped": "equipped",
-  "state.price": "{n} {resource}",
   "garden.plot": "Plot {n}",
   "garden.empty": "empty",
   "garden.growing": "growing",

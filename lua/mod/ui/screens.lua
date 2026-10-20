@@ -49,6 +49,11 @@
 --   tab      function(screen) -> the tab shown, { key, label (Message),
 --            index, count } among the tabs shown, or nil (optional)
 --   build    function(screen, builder, name) declaring its controls
+--   game_controls  the game's controls whose keys and buttons the mod
+--            leaves to the game while it has the cursor, where the game
+--            gives one a meaning of its own (the Altar of Ashes switches
+--            views with Confirm, which the mod's Enter would take)
+--            (optional)
 -- `screen` is the game's live screen table, looked up afresh each time.
 --
 -- The mod also opens screens of its own (the teleport list), at most one
@@ -76,7 +81,7 @@ local speech = require("mod.speech")
 
 -- The adapters, by file in mod/ui/screens.
 local ADAPTERS = { "upgrade_choice", "boon_info", "dialog", "trait_tray", "spell_screen", "talent_screen",
-    "keepsake_rack" }
+    "keepsake_rack", "meta_upgrade_cards", "meta_upgrade_upgrades" }
 
 local NOT_READY_WARNING = 3
 
@@ -87,6 +92,7 @@ local nav = nil
 local frame = 0
 local focused_key = nil
 local focused_tabs = false -- whether the focused screen has tabs
+local focused_controls = nil -- the focused screen's game_controls
 -- Navigator screens are game screen instances, or one tab of one.
 local open = {} -- navigator key -> instance key, for screens given the cursor
 local introduced = {} -- navigator key -> true once announced
@@ -130,6 +136,7 @@ local function game_screen(name, screen, adapter)
         key = tab and (instance .. "#" .. tab.key) or instance,
         instance = instance,
         tabbed = tab ~= nil,
+        game_controls = adapter.game_controls,
         -- first: whether the screen itself is new, not only the tab.
         title = function(first)
             local current = live()
@@ -346,6 +353,7 @@ function screens.tick()
         end
         open[focused.key] = focused.instance
         focused_tabs = focused.tabbed
+        focused_controls = focused.game_controls
         if focused.key ~= focused_key and not introduced[focused.key] then
             introduced[focused.key] = true
             speak_title(focused)
@@ -355,6 +363,7 @@ function screens.tick()
     elseif focused_key then
         focused_key = nil
         focused_tabs = false
+        focused_controls = nil
         nav:attach(nil)
     end
     nav:tick(frame)
@@ -364,7 +373,18 @@ end
 -- keys while one has the cursor (with the tab keys when it has tabs, the
 -- closing keys on the mod's own screen), the C++ menus' while one of those
 -- is up, the world's keys while the game shows no screen, and none while
--- the key mapping screen waits for a key to bind.
+-- the key mapping screen waits for a key to bind. Second, the keys and
+-- buttons left to the game: those of the focused screen's game_controls.
+local function released()
+    local names = {}
+    for _, control in ipairs(focused_controls or {}) do
+        for _, name in ipairs(game_controls.inputs(control)) do
+            names[#names + 1] = name
+        end
+    end
+    return names
+end
+
 function screens.categories()
     if menus.remapping() then
         return {}
@@ -372,7 +392,7 @@ function screens.categories()
         if own then
             return { "own", "ui", "global" }
         end
-        return focused_tabs and { "tabs", "ui", "global" } or { "ui", "global" }
+        return focused_tabs and { "tabs", "ui", "global" } or { "ui", "global" }, released()
     elseif menus.active() then
         return { "menu", "global" }
     elseif not game.paused() and not game.screens_active() then
@@ -403,6 +423,7 @@ function screens.load(input, host)
     own = nil
     focused_key = nil
     focused_tabs = false
+    focused_controls = nil
     nav = navigator.new(presentation.navigator_hooks())
     -- The arrows, the game's own W, A, S and D, the d-pad and the left
     -- stick; Enter, Space and the controller's bottom face button.

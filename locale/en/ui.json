@@ -30,5 +30,15 @@
   "talent.points": "{n} {n|point|points} left",
   "state.equipped": "equipped",
   "state.prioritized": "prioritized",
-  "state.new": "new"
+  "state.new": "new",
+  "state.price": "{n} {resource}",
+  "state.current": "current",
+  "arcana.hidden": "Unrevealed",
+  "arcana.active": "active",
+  "arcana.inactive": "inactive",
+  "arcana.picked_up": "picked up",
+  "arcana.grasp": "{n} Grasp",
+  "arcana.grasp_total": "{used} of {max} Grasp",
+  "arcana.set": "Set {n}",
+  "arcana.insights": "Insights, {amount}"
 }

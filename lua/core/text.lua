@@ -117,8 +117,9 @@ function text.clean(source, resolve)
     source = source:gsub("\\([%[%]])", "%1")
     source = source:gsub(NBSP, " ")
     source = source:gsub(SPACE .. "+", " ")
-    -- Spaces left before punctuation by removed markup.
-    source = source:gsub(" ([.,;:!?])", "%1")
+    -- Spaces left before punctuation and inside brackets by removed markup.
+    source = source:gsub(" ([.,;:!?%)%]])", "%1")
+    source = source:gsub("([%(%[]) ", "%1")
     source = source:gsub("^ ", ""):gsub(" $", "")
     if not source:find("[0-9A-Za-z\128-\255]") then
         return ""

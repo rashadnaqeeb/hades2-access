@@ -18,7 +18,10 @@
 -- - Keywords met along the way are collected, so their definitions (the
 --   keyword entry's description) can be offered as details.
 -- Icons are spoken as words when the mod's icon table names them, and
--- otherwise dropped with the rest of the markup (core.text). A control
+-- otherwise dropped with the rest of the markup (core.text). The icon
+-- function is given the set of entries being read, outermost to innermost:
+-- an entry's own name often shows its icon too ("{!Icons.Health} Life"),
+-- and an icon whose words are the entry being read is dropped. A control
 -- glyph ({I}) is spoken as what that control is bound to, when the mod can
 -- tell.
 --
@@ -40,7 +43,7 @@ Resolver.__index = Resolver
 --   icon(name) -> words for an icon ("Health" for {!Icons.Health}), or nil
 --   glyph(code) -> words for a control glyph ("E" for {I}, given "I"), or nil
 function gametext.new(options)
-    return setmetatable({ options = options }, Resolver)
+    return setmetatable({ options = options, reading = {} }, Resolver)
 end
 
 -- Splits "A.B[1].[2].C" into { "A", "B", 1, 2, "C" }.
@@ -111,6 +114,18 @@ function Resolver:template(id, description)
     return name
 end
 
+-- Expands an entry's template, marking the entry as being read meanwhile.
+function Resolver:expand_entry(id, template, context, depth)
+    local outer = self.reading[id]
+    self.reading[id] = true
+    local ok, result = pcall(self.expand, self, template, context, depth)
+    self.reading[id] = outer
+    if not ok then
+        error(result, 0)
+    end
+    return result
+end
+
 -- Fills in and cleans a template. context: { data = namespaces -> tables,
 -- keywords = list to collect keyword ids into, or nil }.
 function Resolver:expand(template, context, depth)
@@ -130,11 +145,11 @@ end
 function Resolver:resolve_markup(kind, name, context, depth)
     if kind == "icon" then
         local icon = name:match("^Icons%.(.+)$") or name
-        return self.options.icon and self.options.icon(icon) or nil
+        return self.options.icon and self.options.icon(icon, self.reading) or nil
     end
     -- An inline image is named in the same table as icons, by its file name.
     if kind == "image" then
-        return self.options.icon and self.options.icon(name) or nil
+        return self.options.icon and self.options.icon(name, self.reading) or nil
     end
     if kind == "glyph" then
         return self.options.glyph and self.options.glyph(name) or nil
@@ -166,7 +181,7 @@ function Resolver:resolve_markup(kind, name, context, depth)
     end
     local nested = self:template(value, false)
     if nested ~= nil then
-        return self:expand(nested, context, depth + 1)
+        return self:expand_entry(value, nested, context, depth + 1)
     end
     if value:find("{", 1, true) then
         return self:expand(value, context, depth + 1)
@@ -187,7 +202,7 @@ function Resolver:text(id, options)
             return ""
         end
     end
-    return self:expand(template, { data = options.data, keywords = options.keywords })
+    return self:expand_entry(id, template, { data = options.data, keywords = options.keywords })
 end
 
 return gametext

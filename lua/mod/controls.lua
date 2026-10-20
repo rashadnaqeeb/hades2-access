@@ -21,6 +21,7 @@
 -- key (RemappableControl::GetTexturePath).
 
 local input = require("mod.input")
+local keys = require("core.keys")
 local locale = require("core.locale")
 local native = require("mod.native")
 
@@ -147,6 +148,28 @@ function controls.press(name)
         return true
     end
     return false
+end
+
+-- The key and pad names (core.keys) a control is bound to, for the input
+-- pipeline: its keys and its gamepad button.
+function controls.inputs(name)
+    local control = controls.find(name)
+    local names = {}
+    if not control then
+        return names
+    end
+    for _, id in ipairs(control.keys) do
+        local key = KEYS[id]
+        if key then
+            names[#names + 1] = KEY_NAMES[key] or key
+        end
+    end
+    local button = control.gamepad and SDL_BUTTONS[control.gamepad]
+    local pad = button and keys.pad_name("b" .. button)
+    if pad then
+        names[#names + 1] = pad
+    end
+    return names
 end
 
 -- Whether the game shows gamepad buttons for its controls.

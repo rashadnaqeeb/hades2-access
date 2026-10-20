@@ -41,14 +41,11 @@ local function entry(id)
 end
 
 -- Icon names carry variants ("EarthNoTooltip", "Health_Small"); the base
--- name is tried after the full one.
--- The game's own words for an icon often show the icon too ("Health" is
--- "{!Icons.Health} Life"), so an icon met while its own words are being
--- read is dropped.
+-- name is tried after the full one. An icon named by an entry being read
+-- is dropped (see core.gametext): "Health" is "{!Icons.Health} Life".
 local resolver
-local reading = {}
 
-local function icon(name)
+local function icon(name, reading)
     local words = locale.find("icons", name)
         or locale.find("icons", (name:gsub("_?NoTooltip$", ""):gsub("_[A-Za-z]+$", "")))
     local id = words and words:match("^game:(.+)$")
@@ -58,13 +55,7 @@ local function icon(name)
     if reading[id] then
         return nil
     end
-    reading[id] = true
-    local ok, result = pcall(resolver.text, resolver, id)
-    reading[id] = nil
-    if not ok then
-        error(result, 0)
-    end
-    return result
+    return resolver:text(id)
 end
 
 resolver = core_gametext.new({
