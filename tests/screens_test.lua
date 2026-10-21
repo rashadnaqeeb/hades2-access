@@ -41,7 +41,7 @@ test("the fallback speaks the panel a hover fills", function()
     sim.host.tick(0.016, 0)
     eq(sim.spoken, { "! Boon of Zeus", "Rare, button, 1 of 2" })
     press(sim, "Down")
-    eq(sim.spoken[#sim.spoken], "! Common, button, 2 of 2, Your cast strikes.")
+    eq(sim.spoken[#sim.spoken], "! Common, button, Your cast strikes. 2 of 2")
 end)
 
 test("W, A, S, D and Space work as the arrows and Enter; Escape is the game's", function()
@@ -49,7 +49,7 @@ test("W, A, S, D and Space work as the arrows and Enter; Escape is the game's", 
     ui.open_boons(sim)
     sim.host.tick(0.016, 0)
     press(sim, "S")
-    eq(sim.spoken[#sim.spoken], "! Storm Cast, Common, 2 of 2, Your cast strikes.")
+    eq(sim.spoken[#sim.spoken], "! Storm Cast, Common, Your cast strikes. 2 of 2")
     press(sim, "Space")
     eq(last_call(sim, "pressed HandleUpgradeChoiceSelection").Id, 11)
     ok(not sim.swallowed:find("k" .. ui.KEY.Escape .. ":", 1, true), sim.swallowed)
@@ -63,7 +63,7 @@ test("the d-pad, the left stick and the bottom face button drive the screen", fu
         ok((" " .. sim.swallowed .. " "):find(" " .. item .. " ", 1, true), item .. " taken: " .. sim.swallowed)
     end
     pad(sim, "button 12 down")
-    eq(sim.spoken[#sim.spoken], "! Storm Cast, Common, 2 of 2, Your cast strikes.")
+    eq(sim.spoken[#sim.spoken], "! Storm Cast, Common, Your cast strikes. 2 of 2")
     pad(sim, "button 12 up")
     pad(sim, "axis 1 - down")
     eq(sim.spoken[#sim.spoken]:sub(1, 15), "! Divine Strike")
@@ -143,7 +143,7 @@ test("an adapter that fails is reported once and its screen read by the fallback
     end
     eq(logged_count(sim, "screen UpgradeChoice (UpgradeChoice)"), 1, table.concat(sim.logged, "\n"))
     press(sim, "Down")
-    ok(sim.spoken[#sim.spoken]:find("^! Rare, Divine Strike.* button, 2 of 3"), "the fallback reads on: "
+    ok(sim.spoken[#sim.spoken]:find("^! Rare, Divine Strike.* button, .*, 2 of 3$"), "the fallback reads on: "
         .. sim.spoken[#sim.spoken])
 end)
 
@@ -155,7 +155,7 @@ test("a failing stage of the tick leaves the keys working", function()
         error("language broke")
     end
     press(sim, "Down")
-    eq(sim.spoken[#sim.spoken], "! Storm Cast, Common, 2 of 2, Your cast strikes.")
+    eq(sim.spoken[#sim.spoken], "! Storm Cast, Common, Your cast strikes. 2 of 2")
     eq(logged_count(sim, "language broke"), 1)
 end)
 

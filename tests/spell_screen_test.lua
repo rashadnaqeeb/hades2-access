@@ -10,10 +10,10 @@ test("the hex choice is introduced and each hex read in full", function()
     sim.host.tick(0.016, 0)
     eq(sim.spoken, {
         "! Selene's Gift",
-        "Twilight Curse, Bonus Path of Stars point, 1 of 2, Turn foes into sheep. Duration: 4 Sec.",
+        "Twilight Curse, Bonus Path of Stars point, Turn foes into sheep. Duration: 4 Sec. 1 of 2",
     })
     press(sim, "Down")
-    eq(sim.spoken[#sim.spoken], "! Lunar Ray, 2 of 2, Fire a beam.")
+    eq(sim.spoken[#sim.spoken], "! Lunar Ray, Fire a beam. 2 of 2")
     eq(last_call(sim, "TeleportCursor").DestinationId, 11)
 end)
 

@@ -61,5 +61,7 @@
   "quest.count": "{current} of {goal}",
   "quest.claimed": "claimed",
   "quest.fulfilled": "fulfilled",
-  "quest.unknown": "unknown"
+  "quest.unknown": "unknown",
+  "codex.hearts": "{n} of {total} {total|heart|hearts}",
+  "codex.locked": "locked"
 }

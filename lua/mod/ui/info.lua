@@ -21,8 +21,8 @@
 --   panel        text the screen shows beside the item, often filled a
 --                frame after the cursor lands (a boon's requirements, an
 --                info panel): spoken last, and alone whenever it changes
--- Everything is spoken on focus, in that order, with the position before
--- the description, and the keyword definitions after a pause: the game is
+-- Everything is spoken on focus, in that order, with the position last,
+-- and the keyword definitions after a pause: the game is
 -- played with a controller, so nothing waits behind an extra key, and
 -- moving on interrupts what is left. PARTS below is the whole mapping from
 -- item fields to what the control speaks.

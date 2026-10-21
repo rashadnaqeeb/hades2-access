@@ -12,12 +12,12 @@ test("the tray announces its tab and reads each item from its pin, the HUD's fir
     sim.host.tick(0.016, 0)
     eq(sim.spoken, {
         "! Boons, tab, 1 of 2",
-        "Aspect of A, Rank V, 1 of 4, Strikes are faster. Attack Speed: +40%, Swift as night.",
+        "Aspect of A, Rank V, Strikes are faster. Attack Speed: +40%, Swift as night. 1 of 4",
     })
     press(sim, "Down")
-    eq(sim.spoken[#sim.spoken], "! Moon Beam, 2 of 4, Grants +5 upgrades. Luck boosted. From Selene. Her light.")
+    eq(sim.spoken[#sim.spoken], "! Moon Beam, Grants +5 upgrades. Luck boosted. From Selene. Her light. 2 of 4")
     press(sim, "Down")
-    eq(sim.spoken[#sim.spoken], "! Bolt A, Rare, 3 of 4, Does A. Sky-born.")
+    eq(sim.spoken[#sim.spoken], "! Bolt A, Rare, Does A. Sky-born. 3 of 4")
     press(sim, "Down")
     eq(sim.spoken[#sim.spoken], "! 0 Earth, 2 Water, 1 Air, 0 Fire, 0 Aether, 4 of 4")
 end)
@@ -58,7 +58,7 @@ test("a new tab is announced once it is built, starting at its top", function()
     sim.G.TraitTrayScreenPrevCategory(screen)
     sim.host.tick(0.016, 0)
     eq(sim.spoken[#sim.spoken - 1], "! Boons, tab, 1 of 2")
-    eq(sim.spoken[#sim.spoken], "Aspect of A, Rank V, 1 of 4, Strikes are faster. Attack Speed: +40%, Swift as night.",
+    eq(sim.spoken[#sim.spoken], "Aspect of A, Rank V, Strikes are faster. Attack Speed: +40%, Swift as night. 1 of 4",
         "back at the top, not where the cursor was")
 end)
 

@@ -11,7 +11,7 @@ test("a boon screen is introduced and its first boon read in full", function()
     sim.host.tick(0.016, 0)
     eq(sim.spoken, {
         "! Boon of Zeus, Thunder answers.",
-        "Divine Strike, Rare, Will replace Old Strike, 1 of 2, Your attacks deal 40 Blitz damage. Bonus damage: +30%, Sky-born.",
+        "Divine Strike, Rare, Will replace Old Strike, Your attacks deal 40 Blitz damage. Bonus damage: +30%, Sky-born. 1 of 2",
     })
     eq(last_call(sim, "TeleportCursor").DestinationId, 10)
 end)
@@ -23,7 +23,7 @@ test("destroying one named text box keeps the rest of the button's text", functi
     sim.G.DestroyTextBox({ Id = 11, AffectText = "NeededPinBoonTooltip" })
     sim.spoken = {}
     sim.host.tick(0.016, 0)
-    eq(sim.spoken[2], "Divine Strike, Rare, 1 of 2, Your attacks deal 40 Blitz damage. Bonus damage: +30%, Sky-born.")
+    eq(sim.spoken[2], "Divine Strike, Rare, Your attacks deal 40 Blitz damage. Bonus damage: +30%, Sky-born. 1 of 2")
 end)
 
 test("keyword definitions follow the readout after a pause, unless the cursor moves on", function()
@@ -53,7 +53,7 @@ test("arrows move between boons and the game's cursor follows", function()
     ui.open_boons(sim)
     sim.host.tick(0.016, 0)
     press(sim, "Down")
-    eq(sim.spoken[#sim.spoken], "! Storm Cast, Common, 2 of 2, Your cast strikes.")
+    eq(sim.spoken[#sim.spoken], "! Storm Cast, Common, Your cast strikes. 2 of 2")
     eq(last_call(sim, "TeleportCursor").DestinationId, 11)
     ok(sim.swallowed:find("k125:0", 1, true), "the arrow is kept from the game")
 end)
@@ -72,13 +72,13 @@ test("the screen's other buttons are a list to the right of the boons", function
     sim.host.tick(0.016, 0)
     press(sim, "Down")
     press(sim, "Down")
-    eq(sim.spoken[#sim.spoken], "! Storm Cast, Common, 2 of 2, Your cast strikes.", "down stays in the boons")
+    eq(sim.spoken[#sim.spoken], "! Storm Cast, Common, Your cast strikes. 2 of 2", "down stays in the boons")
     press(sim, "Right")
     eq(sim.spoken[#sim.spoken], "! Reroll, button")
     press(sim, "Return")
     eq(last_call(sim, "pressed AttemptPanelReroll").Id, 20)
     press(sim, "Left")
-    eq(sim.spoken[#sim.spoken], "! Storm Cast, Common, 2 of 2, Your cast strikes.")
+    eq(sim.spoken[#sim.spoken], "! Storm Cast, Common, Your cast strikes. 2 of 2")
 end)
 
 test("rarify is listed while the game shows it, and leaves the cursor on the boon", function()

@@ -139,6 +139,20 @@ ui.TEXT = {
     Unknown = { "???" },
     QuestBDone = { "Keep Faith in Odysseus" },
     SuperGiftPoints = { "Ambrosia" },
+    Codex = { "Book of Shadows" },
+    Codex_ChthonicGodsChapter = { "The Unseen" },
+    Codex_EnemiesUWChapter = { "Underworld Threats" },
+    NPC_Moros_01 = { "Moros", "Harbinger of Doom" },
+    Guard = { "Wretched Shade" },
+    CodexData_Hecate_01 = { "{#CodexItalicFormat}Witch of old." },
+    CodexData_Hecate_02 = { "{#CodexItalicFormat}Witch of old. Your mentor." },
+    CodexData_Moros_01 = { "Doom's herald." },
+    CodexData_Guard_01 = { "A shade." },
+    Codex_Custom_Story_Requirement = { "\\n {#CodexStandardFormat}{!Icons.CodexEntryIncompleteIcon}  "
+        .. "{#CodexChapterClearFormat}More is to be learned... {#CodexStandardFormat}" },
+    Codex_EnemyStats = { "— vanquished: {#CodexVanquishedFormat}{$TempTextData.KillCount}" },
+    Codex_DefaultGiftHint = { "{$TempTextData.CharacterName} would welcome an offering of {!TempTextData.ResourceIcon}." },
+    GiftPoints = { "Nectar" },
 }
 
 -- The game's Confirm and Cancel controls: Enter and Escape, A and B; and
@@ -217,6 +231,7 @@ function ui.setup()
     end
     ui.trait_tray_functions(sim)
     ui.talent_functions(sim)
+    ui.codex_functions(sim)
     G.Keywords = { Echo = "Echo" }
     G.ActiveScreens = {}
     G.ActiveScreenOrder = {}
@@ -1137,6 +1152,119 @@ function ui.open_quest_log(sim)
     end
     G.ActiveScreens.QuestLog = screen
     G.ActiveScreenOrder[#G.ActiveScreenOrder + 1] = "QuestLog"
+    return screen
+end
+
+-- The Codex's functions, as CodexLogic draws them (the waits left out):
+-- opening a chapter makes its entries and opens the one the game chose;
+-- opening an entry marks it read and, for a character with gift events
+-- (NarrativeData), draws its heart row and the hint beneath.
+function ui.codex_functions(sim)
+    local G = sim.G
+    local next_id = 9800
+    G.CodexOpenEntry = function(screen, button)
+        if screen.OpenEntryName == button.EntryName then
+            return
+        end
+        screen.OpenEntryName = button.EntryName
+        G.CodexStatus.SelectedEntryNames[button.ChapterName] = button.EntryName
+        G.GameState.CodexEntriesViewed[button.EntryName] = true
+        local hint = screen.Components.RelationshipBarHint
+        screen.Components.RelationshipIcons = nil
+        G.SetAlpha({ Id = hint.Id, Fraction = 0 })
+        if (G.NarrativeData or {})[button.EntryName] then
+            screen.Components.RelationshipIcons = {}
+            G.ModifyTextBox({ Id = hint.Id, Text = "Codex_DefaultGiftHint", LuaKey = "TempTextData",
+                LuaValue = { CharacterName = button.EntryName, ResourceName = "GiftPoints",
+                    ResourceIcon = "Items\\Resources\\Other\\GiftDrop_Text" } })
+            G.SetAlpha({ Id = hint.Id, Fraction = 1 })
+        end
+    end
+    G.MouseOverCodexEntry = function(button)
+        G.CodexOpenEntry(button.Screen, button)
+    end
+    G.CodexUpdateVisibility = function(screen)
+        sim.calls[#sim.calls + 1] = { name = "CodexUpdateVisibility", args = screen.ScrollOffset }
+    end
+    G.CodexOpenChapter = function(screen, button)
+        local chapter = button.ChapterName
+        for _, name in ipairs(screen.ActiveEntries or {}) do
+            G.Destroy({ Id = screen.Components[name].Id })
+            screen.Components[name] = nil
+        end
+        G.CodexStatus.SelectedChapterName = chapter
+        screen.ActiveEntries, screen.ScrollOffset, screen.OpenEntryName = {}, 0, nil
+        for i, name in ipairs(G.CodexOrdering[chapter]) do
+            next_id = next_id + 1
+            screen.Components[name] = { Id = next_id, EntryName = name, EntryIndex = i, ChapterName = chapter,
+                EntryData = G.CodexData[chapter].Entries[name], Screen = screen,
+                OnMouseOverFunctionName = "MouseOverCodexEntry" }
+            screen.ActiveEntries[i] = name
+        end
+        local selected = G.CodexStatus.SelectedEntryNames[chapter] or screen.ActiveEntries[1]
+        G.CodexOpenEntry(screen, screen.Components[selected])
+        local per_page = screen.MaxVisibleEntries
+        screen.ScrollOffset = math.floor((screen.Components[selected].EntryIndex - 1) / per_page) * per_page
+    end
+    G.CodexNextChapter = function(screen)
+        G.CodexOpenChapter(screen, screen.Components.EnemiesUW)
+    end
+end
+
+-- The Codex on The Unseen, a page an entry: Hecate (unread, her second
+-- part locked) and Moros (read, chosen by the game, with gift events: two
+-- had, one passed over for its alternative, one open, one locked); a foe
+-- chapter after it.
+function ui.open_codex(sim)
+    local G = sim.G
+    G.GameState.CodexEntriesViewed = { NPC_Moros_01 = true }
+    G.GameState.EnemyKills = { Guard = 3, GuardElite = 2 }
+    G.IsGameStateEligible = function(_, requirements)
+        return not requirements.Locked
+    end
+    G.ResourceData = { GiftPoints = { TextIconPath = "Items\\Resources\\Other\\GiftDrop_Text" } }
+    G.CodexOrdering = { ChthonicGods = { "NPC_Hecate_01", "NPC_Moros_01" }, EnemiesUW = { "Guard" } }
+    G.CodexData = {
+        ChthonicGods = { TitleText = "Codex_ChthonicGodsChapter", Entries = {
+            NPC_Hecate_01 = { Entries = {
+                { UnlockGameStateRequirements = {}, Text = "CodexData_Hecate_01" },
+                { UnlockGameStateRequirements = { Locked = true }, Text = "CodexData_Hecate_02" },
+            } },
+            NPC_Moros_01 = { Entries = { { UnlockGameStateRequirements = {}, Text = "CodexData_Moros_01" } } },
+        } },
+        EnemiesUW = { TitleText = "Codex_EnemiesUWChapter", ShowKillCount = true, Entries = {
+            Guard = { Entries = { { UnlockGameStateRequirements = { { SumOf = { "Guard", "GuardElite" } } },
+                Text = "CodexData_Guard_01" } } },
+        } },
+    }
+    G.CodexStatus = { SelectedChapterName = "ChthonicGods", SelectedEntryNames = { ChthonicGods = "NPC_Moros_01" } }
+    G.GameState.TextLinesRecord = { MorosGift01 = true, MorosGift02 = true, MorosAlt = true }
+    G.NarrativeData = { NPC_Moros_01 = {
+        GiftTextLinePriorities = { "MorosGift01", "MorosGift02", "MorosGift03", "MorosGift04", "MorosGift05", "MorosChat" },
+    } }
+    G.EnemyData = { NPC_Moros_01 = { GiftTextLineSets = {
+        MorosGift01 = { Name = "MorosGift01", OnGiftTrack = true },
+        MorosGift02 = { Name = "MorosGift02", OnGiftTrack = true },
+        MorosGift03 = { Name = "MorosGift03", OnGiftTrack = true, AltEvent = "MorosAlt" },
+        MorosGift04 = { Name = "MorosGift04", OnGiftTrack = true },
+        MorosGift05 = { Name = "MorosGift05", OnGiftTrack = true, GameStateRequirements = { Locked = true } },
+        MorosChat = { Name = "MorosChat" },
+    } } }
+    local screen = { Name = "Codex", KeepOpen = true, MaxVisibleEntries = 1, UnlockedChapterNames = { "ChthonicGods", "EnemiesUW" } }
+    screen.Components = {
+        RelationshipBarHint = { Id = 9790 },
+        CloseButton = { Id = 9791, OnPressedFunctionName = "CloseCodexScreen", X = 1700, Y = 1000 },
+        ScrollRight = { Id = 9792, OnPressedFunctionName = "CodexNextChapter", X = 1600, Y = 1000 },
+        ScrollDown = { Id = 9793, OnPressedFunctionName = "CodexScrollDown", X = 300, Y = 900 },
+        ChthonicGods = { Id = 9794, ChapterName = "ChthonicGods", OnPressedFunctionName = "CodexOpenChapter", X = 300, Y = 100 },
+        EnemiesUW = { Id = 9795, ChapterName = "EnemiesUW", OnPressedFunctionName = "CodexOpenChapter", X = 400, Y = 100 },
+    }
+    G.CreateTextBox({ Id = 9790, Text = " " })
+    G.CreateTextBox({ Id = 9791, Text = "Menu_Exit" })
+    G.CreateTextBox({ Id = 9792, Text = "Menu_NextCategory" })
+    G.CodexOpenChapter(screen, screen.Components.ChthonicGods)
+    G.ActiveScreens.Codex = screen
+    G.ActiveScreenOrder[#G.ActiveScreenOrder + 1] = "Codex"
     return screen
 end
 

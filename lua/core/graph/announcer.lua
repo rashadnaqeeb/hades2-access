@@ -163,8 +163,8 @@ local function auto_position(node)
 end
 
 -- A control's own readout, or nil if it has nothing to say. The expanded
--- state and the "n of m" go where the type's order puts "position" (before
--- a long description), else last.
+-- state and the "n of m" go where the type's order puts "position" (the
+-- end of the readout), else last.
 function announcer.leaf(node)
     local order = node.control.type and node.control.type.order
     local slot = order and order_index(order, "position") or math.huge

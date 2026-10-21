@@ -144,7 +144,13 @@ end
 -- Words for one piece of markup (see core.text.clean), or nil to drop it.
 function Resolver:resolve_markup(kind, name, context, depth)
     if kind == "icon" then
-        local icon = name:match("^Icons%.(.+)$") or name
+        local icon = name:match("^Icons%.(.+)$")
+        if not icon then
+            -- An icon named by a variable ({!TempTextData.ResourceIcon})
+            -- holds an image path: named as an inline image is.
+            local value = self:lookup(name, context.data)
+            icon = type(value) == "string" and (value:match("([^\\/]+)$") or value) or name
+        end
         return self.options.icon and self.options.icon(icon, self.reading) or nil
     end
     -- An inline image is named in the same table as icons, by its file name.

@@ -34,11 +34,11 @@ local message = require("core.message")
 
 local controls = {}
 
--- Part kinds in the order most types speak them.
--- "position" (the automatic "n of m") comes before the longer text, so it
--- is heard without waiting through a description.
-local ORDER = { "label", "role", "value", "selected", "state", "disabled", "position", "description", "details",
-    "panel", "tooltips" }
+-- Part kinds in the order most types speak them. "position" (the
+-- automatic "n of m") ends the readout (decision, player); only the
+-- tooltips, spoken after a pause, come later.
+local ORDER = { "label", "role", "value", "selected", "state", "disabled", "description", "details", "panel",
+    "position", "tooltips" }
 
 local function role(key)
     return { kind = "role", text = message.t("role." .. key) }

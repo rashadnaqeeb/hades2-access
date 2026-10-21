@@ -46,12 +46,23 @@ end
 local resolver
 
 -- A resource's icon is named after the resource ("MixerShadowIconAlt" for
--- MixerShadow, Shadow): its game name, when the icon table has none.
+-- MixerShadow, Shadow), or is the picture it is drawn with in text (its
+-- TextIconPath, "GiftDrop_Text" for Nectar): its game name, when the icon
+-- table has none.
 local function resource_icon(name)
     local resources = rawget(_G, "ResourceData")
+    if type(resources) ~= "table" then
+        return nil
+    end
     local base = name:gsub("_?NoTooltip$", ""):gsub("IconAlt$", ""):gsub("Icon$", "")
-    if type(resources) == "table" and resources[base] ~= nil then
+    if resources[base] ~= nil then
         return "game:" .. base
+    end
+    for resource, data in pairs(resources) do
+        local path = type(data) == "table" and data.TextIconPath
+        if type(path) == "string" and path:match("([^\\/]+)$") == name then
+            return "game:" .. resource
+        end
     end
     return nil
 end

@@ -8,6 +8,7 @@ local ENTRIES = {
     Rare = { "Rare" },
     RarityLine = { "Rarity: {$TooltipData.RarityValue}" },
     Bare = { "At least {$TraitData.Ares.Requirements.1.Value}" },
+    Offer = { "Bring {!TempTextData.ResourceIcon}." },
     Odd = { "Deal {$TraitData.Ares.Requirements.[1].Value:F} damage {$TooltipData.Fraction} {I}" },
 }
 
@@ -28,7 +29,7 @@ local function resolver(glyph)
             return GLOBALS[name]
         end,
         icon = function(name)
-            return ({ RightArrow = "to" })[name]
+            return ({ RightArrow = "to", GiftDrop_Text = "Nectar" })[name]
         end,
         glyph = glyph,
     })
@@ -109,4 +110,11 @@ test("an icon naming the entry being read is dropped, as a keyword's own name sh
     eq(r:text("LastStand", { description = true, data = { TooltipData = { N = "+3" } } }), "You have +3 Death Defiance.")
     eq(r:text("Restore"), "Restore +1 Death Defiance")
     eq(r:text("ExtraChance"), "Death Defiance")
+end)
+
+test("an icon named by a variable is the image its value names", function()
+    local r = resolver()
+    eq(r:text("Offer", { data = { TempTextData = { ResourceIcon = "Items\\Resources\\Other\\GiftDrop_Text" } } }),
+        "Bring Nectar.")
+    eq(r:text("Offer"), "Bring.")
 end)

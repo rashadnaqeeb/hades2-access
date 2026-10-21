@@ -13,11 +13,11 @@ test("an item for sale reads its price, a bought one whether it is placed", func
     local sim = setup()
     ui.open_cosmetics(sim)
     sim.host.tick(0.016, 0)
-    eq(sim.spoken, { "Charm, Avian, 450 Kudos, 1 of 3, Extra Decor: Beaked embellishment. The raven is a portent." })
+    eq(sim.spoken, { "Charm, Avian, 450 Kudos, Extra Decor: Beaked embellishment. The raven is a portent. 1 of 3" })
     press(sim, "Down")
-    eq(said(sim), "! Dais, Stone, not placed, 2 of 3, Plain Decor: Stone platform.")
+    eq(said(sim), "! Dais, Stone, not placed, Plain Decor: Stone platform. 2 of 3")
     press(sim, "Down")
-    eq(said(sim), "! Dais, Morbid, placed, 3 of 3, Alt Decor: Chthonic platform.")
+    eq(said(sim), "! Dais, Morbid, placed, Alt Decor: Chthonic platform. 3 of 3")
 end)
 
 test("an item on another page turns the game's page and hovers its button", function()
@@ -46,5 +46,5 @@ test("pressing a bought item takes it away the game's way, and the reopened shop
     ui.open_cosmetics(sim)
     sim.G.GameState.WorldUpgrades.DecorC = nil
     sim.host.tick(0.016, 0)
-    eq(said(sim), "Dais, Morbid, not placed, 3 of 3, Alt Decor: Chthonic platform.")
+    eq(said(sim), "Dais, Morbid, not placed, Alt Decor: Chthonic platform. 3 of 3")
 end)
