@@ -58,5 +58,9 @@
   "MetaReward": "the Minor Find symbol",
   "VulnerabilityIcon": "the curse symbol",
   "DeathIcon": "game:DeathIcon",
-  "LimitedTimeOffer": "game:LimitedTimeOffer"
+  "LimitedTimeOffer": "game:LimitedTimeOffer",
+  "UnderworldIcon": "game:BountyBoard_UnderworldRun",
+  "SurfaceIcon": "game:BountyBoard_SurfaceRun",
+  "ChaosIcon": "Chaos Trial",
+  "DreamIcon": "Dream Dive"
 }

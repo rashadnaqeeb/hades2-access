@@ -74,5 +74,9 @@
   "market.held": "you have {n}",
   "music.playing": "playing",
   "music.playing_song": "playing {name}",
-  "music.stopped": "stopped"
+  "music.stopped": "stopped",
+  "history.killed_by": "slain by {name}",
+  "history.time": "time: {time}",
+  "history.field": "{name}: {value}",
+  "history.rank": "rank {n}"
 }

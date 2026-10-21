@@ -179,6 +179,17 @@ ui.TEXT = {
     SongB = { "In the Darkness", "Theme for the god of the dead." },
     SongC = { "Edge of Erebus", "Theme for the woods." },
     Menu_MusicPlayerShuffle = { "{CF} RANDOMIZE" },
+    RunHistoryScreen_Title = { "Past Deeds" },
+    RunHistoryScreen_RunName = { "{$TempTextData.RouteName} Night {$TempTextData.RunNum}" },
+    RunHistoryScreen_RouteF = { "{!Icons.UnderworldIcon}" },
+    RunHistoryScreen_RouteN = { "{!Icons.SurfaceIcon}" },
+    BountyBoard_UnderworldRun = { "Underworld" },
+    BountyBoard_SurfaceRun = { "Surface" },
+    RunHistoryScreen_Cleared = { "{#RunHistorySuccessFormat}Prevailed!!" },
+    ResultErebus = { "Failed in {#RunHistoryFailureFormat}EREBUS" },
+    RunHistoryScreen_Weapon = { "Weapon" },
+    RunHistoryScreen_KeepsakePlural = { "Keepsakes" },
+    TraitTray_Category_ShrineUpgrades = { "Vows" },
     AnyElement = { "Have 8{!Icons.EarthNoTooltip} or 8{!Icons.AllElementsBoonHack}" },
 }
 
@@ -262,6 +273,7 @@ function ui.setup()
     ui.inventory_functions(sim)
     ui.market_functions(sim)
     ui.music_player_functions(sim)
+    ui.run_history_functions(sim)
     G.Keywords = { Echo = "Echo" }
     G.ActiveScreens = {}
     G.ActiveScreenOrder = {}
@@ -1548,6 +1560,110 @@ function ui.open_music_player(sim)
     G.MusicPlayerUpdateVisibility(screen)
     G.ActiveScreens.MusicPlayer = screen
     G.ActiveScreenOrder[#G.ActiveScreenOrder + 1] = "MusicPlayer"
+    return screen
+end
+
+-- The Learned Sage's functions, as RunHistoryLogic draws them (the waits
+-- and pictures left out): a page of night buttons from the newest; hovering
+-- a night selects it, fills its details and shows its tab's items.
+function ui.run_history_functions(sim)
+    local G = sim.G
+    local next_id = 9100
+    G.RunHistoryScreenShowCategory = function(screen, index)
+        for _, id in ipairs(screen.IconIds or {}) do
+            for key, component in pairs(screen.Components) do
+                if type(component) == "table" and component.Id == id then
+                    screen.Components[key] = nil
+                end
+            end
+        end
+        screen.IconIds = {}
+        screen.ActiveCategoryIndex = index
+        local run = G.GameState.RunHistory[screen.RunIndex] or G.CurrentRun
+        screen.SortedTraits = run.Traits
+        local category = screen.ItemCategories[index]
+        for _, data in ipairs(category.Vows and run.Vows or run.Traits) do
+            next_id = next_id + 1
+            screen.Components["Icon" .. data.Name] = { Id = next_id, Data = data, Screen = screen,
+                OnMouseOverFunctionName = "MouseOverRunHistoryItem" }
+            screen.IconIds[#screen.IconIds + 1] = next_id
+        end
+    end
+    G.RunHistoryScreenNextCategory = function(screen)
+        G.RunHistoryScreenShowCategory(screen, screen.ActiveCategoryIndex % #screen.ItemCategories + 1)
+    end
+    G.RunHistoryMouseOverRun = function(button)
+        local screen = button.Screen
+        screen.RunIndex = button.RunIndex
+        local run = button.Run
+        local c = screen.Components
+        G.ModifyTextBox({ Id = c.TimeText.Id, Text = run.Time })
+        G.ModifyTextBox({ Id = c.RunDataTitle1.Id, Text = "RunHistoryScreen_Weapon" })
+        G.ModifyTextBox({ Id = c.RunDataValue1.Id, Text = run.Weapon })
+        G.ModifyTextBox({ Id = c.RunDataTitle2.Id, Text = "RunHistoryScreen_KeepsakePlural" })
+        G.ModifyTextBox({ Id = c.RunDataValue2.Id, Text = run.Keepsakes[1] })
+        G.ModifyTextBox({ Id = c.RunDataTitle3.Id, Text = " " })
+        G.ModifyTextBox({ Id = c.RunDataValue3.Id, Text = run.Keepsakes[2] or " " })
+        G.RunHistoryScreenShowCategory(screen, screen.ActiveCategoryIndex)
+    end
+    G.RunHistoryUpdateVisibility = function(screen)
+        sim.calls[#sim.calls + 1] = { name = "RunHistoryUpdateVisibility", args = screen.ScrollOffset }
+        local first = screen.NumItems - screen.ScrollOffset
+        for index = first, math.max(1, first - screen.ItemsPerPage + 1), -1 do
+            next_id = next_id + 1
+            screen.Components["RunButton" .. index] = { Id = next_id, RunIndex = index, Screen = screen,
+                Run = G.GameState.RunHistory[index] or G.CurrentRun, OnMouseOverFunctionName = "RunHistoryMouseOverRun" }
+        end
+    end
+end
+
+-- The Learned Sage: two past nights (Underworld, cleared; Surface, slain in
+-- Erebus by an elite Wretched Shade) and the night under way, a page of two;
+-- boons and vows tabs.
+function ui.open_run_history(sim)
+    local G = sim.G
+    G.RunResultData = { BountySuccess = 3, BountyFail = 4 }
+    G.WasRunSuccess = function(run)
+        return run.Cleared == true
+    end
+    G.WasSurfaceRun = function(run)
+        return run.Surface == true
+    end
+    G.WasUnderworldRun = function(run)
+        return not run.Surface
+    end
+    G.RoomData = { F_Boss01 = { ResultText = "ResultErebus" } }
+    G.EnemyData = { GuardElite = { InheritFrom = { "Elite", "Guard" } } }
+    G.GetBoonRarityFromData = function(data)
+        return data.Rarity or "Common"
+    end
+    G.TraitData = { ZeusStrike = { Name = "ZeusStrike", Slot = "Melee", Rarity = "Rare" },
+        AspectA = { Name = "AspectA", Slot = "Aspect", Rarity = "Rare" } }
+    G.MetaUpgradeData = { VowA = { Name = "VowA" } }
+    local traits = { G.TraitData.AspectA, G.TraitData.ZeusStrike }
+    G.GameState.RunHistory = {
+        { Cleared = true, Time = "Underworld clear", Weapon = "WeaponStaffSwing", Keepsakes = { "KeepsakeA" },
+            Traits = traits, Vows = { G.MetaUpgradeData.VowA }, ShrineUpgradesCache = { VowA = 2 }, ShrinePointsCache = 4 },
+        { Surface = true, EndingRoomName = "F_Boss01", KilledByName = "GuardElite", Time = "12:34.56",
+            Weapon = "WeaponStaffSwing", Keepsakes = { "KeepsakeA", "KeepsakeC" }, Traits = traits,
+            Vows = { G.MetaUpgradeData.VowA }, ShrineUpgradesCache = { VowA = 1 }, ShrinePointsCache = 2 },
+    }
+    G.CurrentRun.Traits, G.CurrentRun.Vows, G.CurrentRun.Keepsakes = traits, {}, {}
+    local screen = { Name = "RunHistory", KeepOpen = true, NumItems = 3, ItemsPerPage = 2, ScrollOffset = 0,
+        ButtonName = "RunButton", ActiveCategoryIndex = 1, MaxVisibleRunDataEntries = 3, IconIds = {},
+        ItemCategories = { { Name = "TraitTray_Category_Traits" }, { Name = "TraitTray_Category_ShrineUpgrades", Vows = true } },
+        Components = { CloseButton = { Id = 9091, OnPressedFunctionName = "CloseRunHistoryScreen", X = 1700, Y = 1000 } } }
+    G.CreateTextBox({ Id = 9091, Text = "Menu_Exit" })
+    for i, key in ipairs({ "TimeText", "RunDataTitle1", "RunDataValue1", "RunDataTitle2", "RunDataValue2",
+        "RunDataTitle3", "RunDataValue3" }) do
+        screen.Components[key] = { Id = 9080 + i }
+        G.CreateTextBox({ Id = 9080 + i, Text = " " })
+    end
+    G.RunHistoryUpdateVisibility(screen)
+    -- The game selects the newest past night on opening.
+    G.RunHistoryMouseOverRun(screen.Components.RunButton2)
+    G.ActiveScreens.RunHistory = screen
+    G.ActiveScreenOrder[#G.ActiveScreenOrder + 1] = "RunHistory"
     return screen
 end
 

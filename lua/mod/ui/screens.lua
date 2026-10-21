@@ -54,6 +54,11 @@
 --            gives one a meaning of its own (the Altar of Ashes switches
 --            views with Confirm, which the mod's Enter would take)
 --            (optional)
+--   view     function(screen) -> whether an inner view of the adapter's own
+--            is open (a past night's tabs in the Learned Sage's record);
+--            while it is, Escape, Backspace and the controller's right
+--            face button call back instead of reaching the game (optional)
+--   back     function(screen): closes the inner view (with view)
 -- `screen` is the game's live screen table, looked up afresh each time.
 --
 -- The mod also opens screens of its own (the teleport list), at most one
@@ -83,7 +88,7 @@ local speech = require("mod.speech")
 local ADAPTERS = { "upgrade_choice", "boon_info", "dialog", "trait_tray", "spell_screen", "talent_screen",
     "keepsake_rack", "meta_upgrade_cards", "meta_upgrade_upgrades",
     "weapon_shop", "shrine", "cosmetics_shop",
-    "bounty_board", "ghost_admin", "quest_log", "codex", "inventory", "market", "music_player" }
+    "bounty_board", "ghost_admin", "quest_log", "codex", "inventory", "market", "music_player", "run_history" }
 
 local NOT_READY_WARNING = 3
 
@@ -95,6 +100,7 @@ local frame = 0
 local focused_key = nil
 local focused_tabs = false -- whether the focused screen has tabs
 local focused_controls = nil -- the focused screen's game_controls
+local focused_back = nil -- closes the focused screen's inner view, while one is open
 -- Navigator screens are game screen instances, or one tab of one.
 local open = {} -- navigator key -> instance key, for screens given the cursor
 local introduced = {} -- navigator key -> true once announced
@@ -139,6 +145,12 @@ local function game_screen(name, screen, adapter)
         instance = instance,
         tabbed = tab ~= nil,
         game_controls = adapter.game_controls,
+        back = adapter.view and adapter.view(screen) and function()
+            local current = live()
+            if current then
+                adapter.back(current)
+            end
+        end or nil,
         -- first: whether the screen itself is new, not only the tab.
         title = function(first)
             local current = live()
@@ -356,6 +368,7 @@ function screens.tick()
         open[focused.key] = focused.instance
         focused_tabs = focused.tabbed
         focused_controls = focused.game_controls
+        focused_back = focused.back
         if focused.key ~= focused_key and not introduced[focused.key] then
             introduced[focused.key] = true
             speak_title(focused)
@@ -366,6 +379,7 @@ function screens.tick()
         focused_key = nil
         focused_tabs = false
         focused_controls = nil
+        focused_back = nil
         nav:attach(nil)
     end
     nav:tick(frame)
@@ -394,7 +408,11 @@ function screens.categories()
         if own then
             return { "own", "ui", "global" }
         end
-        return focused_tabs and { "tabs", "ui", "global" } or { "ui", "global" }, released()
+        local categories = focused_tabs and { "tabs", "ui", "global" } or { "ui", "global" }
+        if focused_back then
+            table.insert(categories, 1, "view")
+        end
+        return categories, released()
     elseif menus.active() then
         return { "menu", "global" }
     elseif not game.paused() and not game.screens_active() then
@@ -426,6 +444,7 @@ function screens.load(input, host)
     focused_key = nil
     focused_tabs = false
     focused_controls = nil
+    focused_back = nil
     nav = navigator.new(presentation.navigator_hooks())
     -- The arrows, the game's own W, A, S and D, the d-pad and the left
     -- stick; Enter, Space and the controller's bottom face button.
@@ -459,6 +478,12 @@ function screens.load(input, host)
     end, false, "tabs")
     -- The mod's own screen closes as the game's screens go back.
     action(input, "own.close", { "Escape", "Backspace", "PadEast" }, screens.close, false, "own")
+    -- An adapter's inner view closes with the same keys.
+    action(input, "ui.view_back", { "Escape", "Backspace", "PadEast" }, function()
+        if focused_back then
+            focused_back()
+        end
+    end, false, "view")
     input.set_categories(screens.categories)
     for _, file in ipairs(ADAPTERS) do
         local adapter = require("mod.ui.screens." .. file)
