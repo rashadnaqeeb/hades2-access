@@ -78,5 +78,7 @@
   "history.killed_by": "slain by {name}",
   "history.time": "time: {time}",
   "history.field": "{name}: {value}",
-  "history.rank": "rank {n}"
+  "history.rank": "rank {n}",
+  "stats.sorted_by": "sorted by {name}",
+  "stats.record": "record"
 }

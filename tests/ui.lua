@@ -190,6 +190,17 @@ ui.TEXT = {
     RunHistoryScreen_Weapon = { "Weapon" },
     RunHistoryScreen_KeepsakePlural = { "Keepsakes" },
     TraitTray_Category_ShrineUpgrades = { "Vows" },
+    GameStatsScreen_Title = { "Archived Trivia" },
+    BaseStaffAspect = { "Aspect of Melinoë" },
+    GameStats_Weapons = { "Nocturnal Arms" },
+    GameStats_Keepsakes = { "Special Keepsakes" },
+    GameStatsScreen_Usage = { "Times Used" },
+    RunClearScreen_Header_Clears = { "Clears" },
+    WeaponUpgradeScreen_ClearTimeRecord_Underworld = { "{!Icons.UnderworldIcon} Swiftest Victory:" },
+    WeaponUpgradeScreen_ShrinePointRecord_Underworld = { "{!Icons.UnderworldIcon} Highest {!Icons.ShrinePoint}Fear:" },
+    WeaponUpgradeScreen_ClearTimeRecord_Surface = { "{!Icons.SurfaceIcon} Swiftest Victory:" },
+    WeaponUpgradeScreen_ShrinePointRecord_Surface = { "{!Icons.SurfaceIcon} Highest {!Icons.ShrinePoint}Fear:" },
+    Menu_Sort = { "{I} SORT" },
     AnyElement = { "Have 8{!Icons.EarthNoTooltip} or 8{!Icons.AllElementsBoonHack}" },
 }
 
@@ -1664,6 +1675,62 @@ function ui.open_run_history(sim)
     G.RunHistoryMouseOverRun(screen.Components.RunButton2)
     G.ActiveScreens.RunHistory = screen
     G.ActiveScreenOrder[#G.ActiveScreenOrder + 1] = "RunHistory"
+    return screen
+end
+
+-- The Record Keeper on Nocturnal Arms: the staff's base aspect (merged
+-- with the staff itself) and Aspect A, sorted by times used; Sort cycles
+-- the column.
+function ui.open_game_stats(sim)
+    local G = sim.G
+    G.TraitData = { BaseStaffAspect = { Name = "BaseStaffAspect", Slot = "Aspect", RequiredWeapon = "WeaponStaffSwing" },
+        AspectA = { Name = "AspectA", Slot = "Aspect", RequiredWeapon = "WeaponStaffSwing" },
+        WeaponStaffDummy = { Name = "WeaponStaffDummy", Slot = "Aspect" } }
+    G.ScreenData = { WeaponUpgradeScreen = { FreeUnlocks = { WeaponStaffSwing = "BaseStaffAspect" } } }
+    G.GameState.LifetimeTraitStats = {
+        BaseStaffAspect = { UseCount = 3, ClearCount = 1, FastestTimeUnderworld = 900 },
+        WeaponStaffDummy = { UseCount = 2, FastestTimeUnderworld = 800, HighestShrinePointsUnderworld = 4 },
+        AspectA = { UseCount = 4, ClearCount = 2, FastestTimeUnderworld = 1000, HighestShrinePointsUnderworld = 8 },
+    }
+    G.GameState.RunHistoryGameStatsSortMode = 1
+    G.PassesTraitFilter = function(filter, name)
+        return filter == "GameStats_Weapons" and G.TraitData[name] ~= nil
+    end
+    G.GetDisplayName = function(args)
+        local entry = ui.TEXT[args.Text]
+        return entry and entry[1] or args.Text
+    end
+    G.GetTimerString = function(seconds)
+        return string.format("%02d:%02d.00", math.floor(seconds / 60), seconds % 60)
+    end
+    G.GameStatsScreenSort = function(a, b)
+        if a.Value ~= b.Value then
+            if a.Value == nil then
+                return false
+            elseif b.Value == nil then
+                return true
+            end
+            return a.Value > b.Value
+        end
+        return a.DisplayName < b.DisplayName
+    end
+    G.GameStatsChangeSortMode = function()
+        G.GameState.RunHistoryGameStatsSortMode = G.GameState.RunHistoryGameStatsSortMode % 6 + 1
+    end
+    local screen = { Name = "GameStats", KeepOpen = true, ActiveCategoryIndex = 1,
+        TraitFilters = { { Name = "GameStats_Weapons" }, { Name = "GameStats_Keepsakes" } },
+        WeaponBaseAspectMapping = { BaseStaffAspect = "WeaponStaffDummy" },
+        SortKeys = { "UseCount", "ClearCount", "FastestTimeUnderworld", "HighestShrinePointsUnderworld",
+            "FastestTimeSurface", "HighestShrinePointsSurface" },
+        SortInReverse = { FastestTimeUnderworld = true, FastestTimeSurface = true },
+        Components = {
+            ChangeSortMode = { Id = 9001, OnPressedFunctionName = "GameStatsChangeSortMode", X = 1500, Y = 1000 },
+            CloseButton = { Id = 9002, OnPressedFunctionName = "CloseGameStatsScreen", X = 1700, Y = 1000 },
+        } }
+    G.CreateTextBox({ Id = 9001, Text = "Menu_Sort" })
+    G.CreateTextBox({ Id = 9002, Text = "Menu_Exit" })
+    G.ActiveScreens.GameStats = screen
+    G.ActiveScreenOrder[#G.ActiveScreenOrder + 1] = "GameStats"
     return screen
 end
 
