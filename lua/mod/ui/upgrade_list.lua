@@ -63,6 +63,9 @@ end
 --   update   the game function showing the page at ScrollOffset
 --   per_page the page size when the screen has none
 --   bought   function(item name) -> what a bought item's state is
+--   owned    function(data) -> whether an item of AvailableItems is bought,
+--            for a screen listing both there (the music player) (optional)
+--   new      function(item name) -> whether to say "new" (optional)
 --   pressed  function(item name), before an item is pressed (optional)
 function upgrade_list.new(options)
     local list = {}
@@ -84,7 +87,7 @@ function upgrade_list.new(options)
         if flavor:resolve() ~= "" then
             item.flavor = flavor
         end
-        if entry.purchased then
+        if entry.purchased or (options.owned and options.owned(data)) then
             item.state = options.bought(item_name)
         else
             item.value = resources.price(data.Cost)
@@ -94,6 +97,11 @@ function upgrade_list.new(options)
             local pinned = global("HasStoreItemPin")
             if pinned and pinned(item_name) then
                 item.notes[#item.notes + 1] = message.game("StoreItemPinTooltip")
+            end
+            if options.new then
+                item.state = function()
+                    return options.new(item_name) and message.t("state.new") or nil
+                end
             end
         end
         return item

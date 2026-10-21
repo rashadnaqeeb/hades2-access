@@ -71,5 +71,8 @@
   "inventory.plant": "plant",
   "inventory.moon": "moon phase: {name}",
   "market.trade": "1 for {get}",
-  "market.held": "you have {n}"
+  "market.held": "you have {n}",
+  "music.playing": "playing",
+  "music.playing_song": "playing {name}",
+  "music.stopped": "stopped"
 }

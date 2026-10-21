@@ -174,6 +174,11 @@ ui.TEXT = {
     MarketEarlySellWarningTooltip = { "Needed Resource" },
     SellAllPrompt = { "Confirm Exchange", "You shall donate 4 Fangs." },
     Menu_Cancel = { "Cancel" },
+    MusicPlayer = { "Music Maker" },
+    SongA = { "Death to Chronos", "Theme for the Princess." },
+    SongB = { "In the Darkness", "Theme for the god of the dead." },
+    SongC = { "Edge of Erebus", "Theme for the woods." },
+    Menu_MusicPlayerShuffle = { "{CF} RANDOMIZE" },
     AnyElement = { "Have 8{!Icons.EarthNoTooltip} or 8{!Icons.AllElementsBoonHack}" },
 }
 
@@ -256,6 +261,7 @@ function ui.setup()
     ui.codex_functions(sim)
     ui.inventory_functions(sim)
     ui.market_functions(sim)
+    ui.music_player_functions(sim)
     G.Keywords = { Echo = "Echo" }
     G.ActiveScreens = {}
     G.ActiveScreenOrder = {}
@@ -1482,6 +1488,66 @@ function ui.open_market(sim)
     G.MarketScreenSelectCategory(screen, { CategoryIndex = 1 })
     G.ActiveScreens.MarketScreen = screen
     G.ActiveScreenOrder[#G.ActiveScreenOrder + 1] = "MarketScreen"
+    return screen
+end
+
+-- The Music Maker's functions: hovering a song marks it viewed, pressing a
+-- bought one plays or stops it, Randomize plays song A.
+function ui.music_player_functions(sim)
+    local G = sim.G
+    G.MouseOverMusicPlayerItem = function(button)
+        G.GameState.WorldUpgradesViewed[button.Data.Name] = true
+    end
+    G.SelectMusicPlayerItem = function(_, button)
+        local song = button.Data.Name
+        G.GameState.MusicPlayerSongName = G.GameState.MusicPlayerSongName ~= song and song or nil
+    end
+    G.MusicPlayerShuffle = function()
+        G.GameState.MusicPlayerSongName = "SongA"
+    end
+end
+
+-- The Music Maker: two songs bought (A playing), one for sale and unviewed,
+-- a page each, drawn as MusicPlayerUpdateVisibility draws them.
+function ui.open_music_player(sim)
+    local G = sim.G
+    G.GameState.WorldUpgrades = { SongA = true, SongB = true }
+    G.GameState.WorldUpgradesViewed = {}
+    G.GameState.MusicPlayerSongName = "SongA"
+    G.GameState.Resources = { CosmeticsPoints = 100 }
+    G.HasResources = function(costs)
+        for resource, amount in pairs(costs) do
+            if (G.GameState.Resources[resource] or 0) < amount then
+                return false
+            end
+        end
+        return true
+    end
+    G.WorldUpgradeData = { SongA = { Name = "SongA" }, SongB = { Name = "SongB" },
+        SongC = { Name = "SongC", Cost = { CosmeticsPoints = 200 } } }
+    local next_id = 9300
+    local screen = { Name = "MusicPlayer", KeepOpen = true, ItemsPerPage = 1, ScrollOffset = 0, ButtonIds = {},
+        AvailableItems = { G.WorldUpgradeData.SongA, G.WorldUpgradeData.SongB, G.WorldUpgradeData.SongC },
+        Components = {
+            CloseButton = { Id = 9291, OnPressedFunctionName = "CloseMusicPlayerScreen", X = 1700, Y = 1000 },
+            ShuffleButton = { Id = 9292, OnPressedFunctionName = "MusicPlayerShuffle", X = 1600, Y = 1000 },
+        } }
+    G.CreateTextBox({ Id = 9291, Text = "Menu_Exit" })
+    G.CreateTextBox({ Id = 9292, Text = "Menu_MusicPlayerShuffle" })
+    G.MusicPlayerUpdateVisibility = function(live)
+        sim.calls[#sim.calls + 1] = { name = "MusicPlayerUpdateVisibility", args = live.ScrollOffset }
+        live.ButtonIds = {}
+        local data = live.AvailableItems[live.ScrollOffset + 1]
+        next_id = next_id + 1
+        local purchased = G.GameState.WorldUpgrades[data.Name]
+        live.Components[data.Name .. "Button"] = { Id = next_id, Data = data, Purchased = purchased, Screen = live,
+            OnPressedFunctionName = purchased and "SelectMusicPlayerItem" or "HandleMusicPlayerPurchase",
+            OnMouseOverFunctionName = "MouseOverMusicPlayerItem" }
+        live.ButtonIds[1] = next_id
+    end
+    G.MusicPlayerUpdateVisibility(screen)
+    G.ActiveScreens.MusicPlayer = screen
+    G.ActiveScreenOrder[#G.ActiveScreenOrder + 1] = "MusicPlayer"
     return screen
 end
 
