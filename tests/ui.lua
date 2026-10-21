@@ -164,6 +164,16 @@ ui.TEXT = {
     MoonPhase3 = { "Waxing Gibbous" },
     Badge_Rank01_Tier01 = { "Wraith X" },
     PlayerUnit = { "Melinoë" },
+    MarketScreen_Resources = { "Reagent Market" },
+    MarketScreen_Sell = { "Bone Exchange" },
+    MarketScreen_BuyAmount = { "x{$TempTextData.BuyAmount}" },
+    Market_LimitedTimeOffer = { "{!Icons.LimitedTimeOffer}" },
+    LimitedTimeOffer = { "{!Icons.LimitedTimeOfferBanner} Limited Quantities!", "Only 1 in stock." },
+    MemPointsCommon = { "Psyche" },
+    PlantQFang = { "Fangs" },
+    MarketEarlySellWarningTooltip = { "Needed Resource" },
+    SellAllPrompt = { "Confirm Exchange", "You shall donate 4 Fangs." },
+    Menu_Cancel = { "Cancel" },
     AnyElement = { "Have 8{!Icons.EarthNoTooltip} or 8{!Icons.AllElementsBoonHack}" },
 }
 
@@ -245,6 +255,7 @@ function ui.setup()
     ui.talent_functions(sim)
     ui.codex_functions(sim)
     ui.inventory_functions(sim)
+    ui.market_functions(sim)
     G.Keywords = { Echo = "Echo" }
     G.ActiveScreens = {}
     G.ActiveScreenOrder = {}
@@ -1388,6 +1399,89 @@ function ui.open_inventory(sim, args)
     G.InventoryScreenSelectCategory(screen, { CategoryIndex = 1 })
     G.ActiveScreens.InventoryScreen = screen
     G.ActiveScreenOrder[#G.ActiveScreenOrder + 1] = "InventoryScreen"
+    return screen
+end
+
+-- The Broker's functions, as MarketLogic draws them (the waits and
+-- pictures left out): a tab makes a button per trade, with the trade's
+-- silent tooltips; hovering one marks it viewed.
+function ui.market_functions(sim)
+    local G = sim.G
+    local next_id = 9500
+    G.MarketScreenMouseOverItem = function(button)
+        button.Screen.SelectedItem = button
+        if not button.Category.FlipSides then
+            G.GameState.ItemsViewed[button.Data.BuyName] = true
+        end
+    end
+    G.WeaponShopUpdateVisibility = function(screen)
+        sim.calls[#sim.calls + 1] = { name = "WeaponShopUpdateVisibility", args = screen.ScrollOffset }
+    end
+    G.MarketScreenSelectCategory = function(screen, button)
+        for i = 1, screen.NumItems do
+            screen.Components["PurchaseButton" .. i] = nil
+        end
+        screen.ActiveCategoryIndex, screen.ScrollOffset, screen.NumItems = button.CategoryIndex, 0, 0
+        local category = screen.ItemCategories[button.CategoryIndex]
+        for _, data in ipairs(category.Trades) do
+            screen.NumItems = screen.NumItems + 1
+            next_id = next_id + 1
+            local key = "PurchaseButton" .. screen.NumItems
+            screen.Components[key] = { Id = next_id, Data = data, Index = screen.NumItems, Category = category,
+                Screen = screen, OnPressedFunctionName = "HandleMarketPurchase",
+                OnMouseOverFunctionName = "MarketScreenMouseOverItem" }
+            G.CreateTextBox({ Id = next_id, Text = data.BuyName })
+            if not data.Priority then
+                G.CreateTextBox({ Id = next_id, Text = "Market_LimitedTimeOffer", Color = { 0, 0, 0, 0 } })
+            elseif data.HasUnmetRequirements then
+                G.CreateTextBox({ Id = next_id, Text = "MarketEarlySellWarningTooltip", Color = { 0, 0, 0, 0 } })
+            end
+        end
+    end
+end
+
+-- The Broker on Reagent Market (Ashes, held and unviewed; Psyche, viewed;
+-- Nightmare, limited and too dear, one page each) with Bone Exchange (4
+-- Fangs, still needed, for 30 Bones each) beside it.
+function ui.open_market(sim)
+    local G = sim.G
+    G.GameState.Resources = { MetaCurrency = 100, MetaCardPointsCommon = 580, PlantQFang = 4 }
+    G.GameState.ItemsViewed = { MemPointsCommon = true }
+    G.HasResources = function(costs)
+        for resource, amount in pairs(costs) do
+            if (G.GameState.Resources[resource] or 0) < amount then
+                return false
+            end
+        end
+        return true
+    end
+    G.GetResourceAmount = function(resource)
+        return G.GameState.Resources[resource] or 0
+    end
+    local screen = {
+        Name = "MarketScreen", KeepOpen = true, ActiveCategoryIndex = 1, ScrollOffset = 0, ItemsPerPage = 1,
+        NumItems = 0,
+        ItemCategories = {
+            { Name = "MarketScreen_Resources", CurrencyResourceName = "MetaCurrency", Trades = {
+                { BuyName = "MetaCardPointsCommon", BuyAmount = 1, Cost = { MetaCurrency = 15 }, Priority = true },
+                { BuyName = "MemPointsCommon", BuyAmount = 5, Cost = { MetaCurrency = 30 }, Priority = true },
+                { BuyName = "WeaponPointsRare", BuyAmount = 1, Cost = { MetaCurrency = 1200 } },
+            } },
+            { Name = "MarketScreen_Sell", CurrencyResourceName = "MetaCurrency", FlipSides = true, Trades = {
+                { BuyName = "MetaCurrency", BuyAmount = 30, Cost = { PlantQFang = 1 }, Priority = true,
+                    HasUnmetRequirements = true },
+            } },
+        },
+        Components = {
+            CloseButton = { Id = 9491, OnPressedFunctionName = "CloseMarketScreen", X = 1700, Y = 1000 },
+            ScrollRight = { Id = 9492, OnPressedFunctionName = "MarketScreenNextCategory", X = 1600, Y = 1000 },
+        },
+    }
+    G.CreateTextBox({ Id = 9491, Text = "Menu_Exit" })
+    G.CreateTextBox({ Id = 9492, Text = "Menu_NextCategory" })
+    G.MarketScreenSelectCategory(screen, { CategoryIndex = 1 })
+    G.ActiveScreens.MarketScreen = screen
+    G.ActiveScreenOrder[#G.ActiveScreenOrder + 1] = "MarketScreen"
     return screen
 end
 

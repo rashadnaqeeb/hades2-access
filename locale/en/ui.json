@@ -69,5 +69,7 @@
   "inventory.badge": "rank: {name}",
   "inventory.gift": "gift",
   "inventory.plant": "plant",
-  "inventory.moon": "moon phase: {name}"
+  "inventory.moon": "moon phase: {name}",
+  "market.trade": "1 for {get}",
+  "market.held": "you have {n}"
 }

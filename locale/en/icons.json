@@ -57,5 +57,6 @@
   "RunReward": "the Major Find symbol",
   "MetaReward": "the Minor Find symbol",
   "VulnerabilityIcon": "the curse symbol",
-  "DeathIcon": "game:DeathIcon"
+  "DeathIcon": "game:DeathIcon",
+  "LimitedTimeOffer": "game:LimitedTimeOffer"
 }

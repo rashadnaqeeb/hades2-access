@@ -33,17 +33,28 @@ end
 
 local TITLE_KEYS = { "TitleText", "Title", "TitleBox", "Header" }
 
+-- The screen's title, then its description: confirmation prompts (the
+-- Broker's sell all, element and Arcana prompts) say what they ask in a
+-- DescriptionText under the title.
 function fallback.title(screen)
+    local title = nil
     for _, key in ipairs(TITLE_KEYS) do
         local component = screen.Components and screen.Components[key]
         if type(component) == "table" and component.Id then
             local text = textboxes.text(component.Id)
             if text:resolve() ~= "" then
-                return text
+                title = text
+                break
             end
         end
     end
-    return nil
+    local description = screen.Components and screen.Components.DescriptionText
+    local text = type(description) == "table" and description.Id and game.visible(description)
+        and textboxes.text(description.Id) or nil
+    if text and text:resolve() ~= "" then
+        return message.join("list", title, text)
+    end
+    return title
 end
 
 -- The text of the screen's other components that changed after `mark`,
