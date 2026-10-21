@@ -41,7 +41,8 @@ local function entry(id)
 end
 
 -- Icon names carry variants ("EarthNoTooltip", "Health_Small"); the base
--- name is tried after the full one, then the resource it names. An icon named by an entry being read
+-- name is tried after the full one, then the resource it names, then an
+-- icon drawn with the same picture. An icon named by an entry being read
 -- is dropped (see core.gametext): "Health" is "{!Icons.Health} Life".
 local resolver
 
@@ -67,10 +68,39 @@ local function resource_icon(name)
     return nil
 end
 
-local function icon(name, reading)
-    local words = locale.find("icons", name)
+-- The icon table's words for an icon, by its name or base name.
+local function named_icon(name)
+    return locale.find("icons", name)
         or locale.find("icons", (name:gsub("_?NoTooltip$", ""):gsub("_[A-Za-z]+$", "")))
-        or resource_icon(name)
+end
+
+-- An icon drawn with the same picture as one the icon table names
+-- (IconData's TexturePath): "AllElementsBoonHack" is the Fire picture.
+local function same_picture(name)
+    local icons = rawget(_G, "IconData")
+    local data = type(icons) == "table" and icons[name]
+    local texture = type(data) == "table" and data.TexturePath
+    if type(texture) ~= "string" then
+        return nil
+    end
+    local names = {}
+    for other, other_data in pairs(icons) do
+        if other ~= name and type(other_data) == "table" and other_data.TexturePath == texture then
+            names[#names + 1] = other
+        end
+    end
+    table.sort(names)
+    for _, other in ipairs(names) do
+        local words = named_icon(other)
+        if words then
+            return words
+        end
+    end
+    return nil
+end
+
+local function icon(name, reading)
+    local words = named_icon(name) or resource_icon(name) or same_picture(name)
     local id = words and words:match("^game:(.+)$")
     if not id then
         return words

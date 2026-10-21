@@ -21,7 +21,7 @@ test("the boon list reads every boon, turning its pages as the cursor moves", fu
     eq(sim.spoken[#sim.spoken], "! Return, button", "page buttons are left out")
 end)
 
-test("the boon list says which required boons are owned, from the hover the mod runs", function()
+test("the boon list says which required boons are owned, and nothing for none", function()
     local sim = setup()
     ui.open_boon_info(sim)
     local G = sim.G
@@ -35,10 +35,12 @@ test("the boon list says which required boons are owned, from the hover the mod 
             G.CreateTextBox({ Id = 401, Text = "BoonInfo_OneOf" })
             G.CreateTextBox({ Id = 401, Text = "BoonInfo_BulletPoint", LuaKey = "TempTextData", LuaValue = { TraitName = "BoonB" } })
             G.CreateTextBox({ Id = 401, Text = "BoonInfo_BulletPoint", LuaKey = "TempTextData", LuaValue = { TraitName = "BoonC" } })
+        else
+            G.CreateTextBox({ Id = 401, Text = "BoonInfo_NoRequirements" })
         end
     end
     sim.host.tick(0.016, 0)
-    eq(sim.spoken[#sim.spoken], "Bolt A, Does A. One of the following: Bolt B, owned, Bolt C, 1 of 4")
+    eq(sim.spoken[#sim.spoken], "Bolt A, Does A. requires One of the following: Bolt B, owned, Bolt C, 1 of 4")
     press(sim, "Down")
     eq(sim.spoken[#sim.spoken], "! Bolt B, Does B. 2 of 4")
 end)

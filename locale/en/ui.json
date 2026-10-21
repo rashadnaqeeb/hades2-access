@@ -63,5 +63,6 @@
   "quest.fulfilled": "fulfilled",
   "quest.unknown": "unknown",
   "codex.hearts": "{n} of {total} {total|heart|hearts}",
-  "codex.locked": "locked"
+  "codex.locked": "locked",
+  "boon.requires": "requires"
 }

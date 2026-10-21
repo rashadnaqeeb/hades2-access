@@ -13,7 +13,10 @@
 --
 -- Hovering an entry fills the requirements panel (RequirementsText), a
 -- frame later: a header such as "One of the following" and one line per
--- boon, owned ones shown only by colour, so the mod says which you have.
+-- boon, owned ones shown only by colour, so the mod says which you have. A
+-- boon with none shows "(None In Particular)", left unsaid (decision,
+-- player): silence says the same. The panel's heading ("Offering
+-- Requirements") is said as one word before its first line, "requires".
 -- The screen's buttons (return, the tooltip toggle, pin) are a list to the
 -- right; the page buttons are left out, since pages turn by themselves.
 
@@ -76,7 +79,7 @@ local function requirements(screen)
     local has = rawget(_G, "HeroHasTrait")
     local lines = {}
     for _, box in ipairs(panel and textboxes.boxes(panel.Id) or {}) do
-        if type(box.text) == "string" and not box.faded then
+        if type(box.text) == "string" and not box.faded and box.text ~= "BoonInfo_NoRequirements" then
             local line = textboxes.message(box)
             local name = type(box.value) == "table" and box.value.TraitName
             if name and has and has(name) then
@@ -85,6 +88,11 @@ local function requirements(screen)
             lines[#lines + 1] = line
         end
     end
+    if #lines == 0 then
+        return nil
+    end
+    -- The game heads the panel "Offering Requirements"; one word says it.
+    lines[1] = message.join("words", message.t("boon.requires"), lines[1])
     return message.join("list", table.unpack(lines, 1, #lines))
 end
 

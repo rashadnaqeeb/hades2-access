@@ -31,6 +31,7 @@ ui.TEXT = {
     BoonC = { "Bolt C", "Does C." },
     BoonD = { "Bolt D", "Does D." },
     BoonInfo_OneOf = { "One of the following:" },
+    BoonInfo_NoRequirements = { "(None In Particular)" },
     BoonInfo_BulletPoint = { "{$TempTextData.TraitName}" },
     Health = { "{!Icons.Health} Life" },
     HealButton = { "Restore 10{!Icons.Health}" },
@@ -153,6 +154,7 @@ ui.TEXT = {
     Codex_EnemyStats = { "— vanquished: {#CodexVanquishedFormat}{$TempTextData.KillCount}" },
     Codex_DefaultGiftHint = { "{$TempTextData.CharacterName} would welcome an offering of {!TempTextData.ResourceIcon}." },
     GiftPoints = { "Nectar" },
+    AnyElement = { "Have 8{!Icons.EarthNoTooltip} or 8{!Icons.AllElementsBoonHack}" },
 }
 
 -- The game's Confirm and Cancel controls: Enter and Escape, A and B; and

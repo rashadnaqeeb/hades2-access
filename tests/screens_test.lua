@@ -174,6 +174,25 @@ test("an icon is spoken as the game's words for it, which show the icon too", fu
     eq(sim.spoken[1], "Restore 10 Life, button")
 end)
 
+test("an icon the mod does not name is spoken as one drawn with the same picture", function()
+    local sim = setup()
+    local G = sim.G
+    G.IconData = {
+        FireNoTooltip = { TexturePath = "GUI\\Icons\\Element_Fire_Text" },
+        AllElementsBoonHack = { TexturePath = "GUI\\Icons\\Element_Fire_Text" },
+    }
+    G.ActiveScreens.Shop = {
+        Name = "Shop",
+        KeepOpen = true,
+        Components = { Boon = { Id = 61, OnPressedFunctionName = "Buy", X = 0, Y = 0 } },
+    }
+    G.ActiveScreenOrder[1] = "Shop"
+    G.CreateTextBox({ Id = 61, Text = "AnyElement" })
+    sim.spoken = {}
+    sim.host.tick(0.016, 0)
+    eq(sim.spoken[1], "Have 8 Earth or 8 Fire, button")
+end)
+
 test("a screen that never becomes ready is logged once, by name", function()
     local sim = setup()
     local G = sim.G
