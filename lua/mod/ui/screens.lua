@@ -83,7 +83,7 @@ local speech = require("mod.speech")
 local ADAPTERS = { "upgrade_choice", "boon_info", "dialog", "trait_tray", "spell_screen", "talent_screen",
     "keepsake_rack", "meta_upgrade_cards", "meta_upgrade_upgrades",
     "weapon_shop", "shrine", "cosmetics_shop",
-    "bounty_board", "ghost_admin", "quest_log", "codex" }
+    "bounty_board", "ghost_admin", "quest_log", "codex", "inventory" }
 
 local NOT_READY_WARNING = 3
 

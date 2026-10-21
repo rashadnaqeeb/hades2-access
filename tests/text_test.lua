@@ -144,6 +144,10 @@ test("a break wrapping a sentence, written after a lowercase word and a space, i
     eq(text.clean("Influences your \\n {$Keywords.Dash}."), "Influences your.")
     eq(text.clean("Strongly influences your \\n Dash."), "Strongly influences your Dash.")
     eq(text.clean("Talk\\n Salute"), "Talk. Salute")
+    eq(text.clean("Pass 12{!Icons.Clock}\n\n· Obtained here", function(kind)
+        return kind == "icon" and "Whiles" or nil
+    end), "Pass 12 Whiles. Obtained here")
+    eq(text.clean("Line one \\n\\n Line two"), "Line one. Line two")
 end)
 
 test("a word's optional ending follows the number before it, else is joined on", function()

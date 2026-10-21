@@ -28,6 +28,7 @@ local text = {}
 -- Spacing: ASCII whitespace and the no-break space.
 local SPACE = "[ \t\r\n\f\v]"
 local NBSP = "\194\160"
+local BULLET = "\194\183"
 
 local SIGILS = { ["$"] = "var", ["!"] = "icon", ["^"] = "include" }
 
@@ -166,11 +167,12 @@ end
 
 -- A line break: the language's sentence break (locale "sentence"), or
 -- only the space between words when the text before already ends in a
--- mark, or when the break wraps a sentence: written with a space before
--- it, after a lowercase word ("influences your \n {RU} Dash", English
--- only; lists of prompts are written "Talk\n {SI} Salute").
+-- mark.
 local function break_lines(source)
     source = source:gsub("\\n", "\n"):gsub("\\break" .. SPACE .. "*%-?[0-9]*", "\n")
+    -- A middle dot starting the text or a line is a bullet ("· Found
+    -- using..."); inside a word it stays ("N·mare").
+    source = source:gsub("^" .. SPACE .. "*" .. BULLET .. SPACE .. "*", ""):gsub("\n" .. SPACE .. "*" .. BULLET .. SPACE .. "*", "\n")
     -- A break with nothing after it ends nothing.
     source = source:gsub(SPACE .. "+$", "")
     local original = source
@@ -178,9 +180,7 @@ local function break_lines(source)
         if at == 1 then
             return ""
         end
-        local before = original:sub(1, at - 1)
-        if text.ends_clause(before)
-            or (original:sub(at, at) ~= "\n" and before:find("[a-z]$")) then
+        if text.ends_clause(original:sub(1, at - 1)) then
             return locale.punctuation("words")
         end
         return locale.punctuation("sentence")
@@ -209,11 +209,20 @@ local function settle_endings(source)
     end))
 end
 
+-- A single line break wrapping a sentence, as written: a space before it,
+-- after a lowercase word ("influences your \n {RU} Dash", English only).
+-- Lists of prompts are written "Talk\n {SI} Salute" and still break, and a
+-- break after markup ("12{!Icons.Clock}\n") is not a wrap.
+local function join_wraps(source)
+    return (source:gsub("([a-z]) +\\n *([^\\\n])", "%1 %2"):gsub("([a-z]) +\n *([^\n])", "%1 %2"))
+end
+
 function text.clean(source, resolve)
     if source == nil then
         return ""
     end
     source = tostring(source)
+    source = join_wraps(source)
     source = replace_braces(source, resolve)
     -- Inline images: an @ and a path up to the next space.
     source = source:gsub("@([^ \t\r\n]*)", function(path)

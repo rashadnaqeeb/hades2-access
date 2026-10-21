@@ -73,29 +73,6 @@ local function bring(screen, index)
     end)
 end
 
--- The requirements panel, for the entry the game's cursor is on.
-local function requirements(screen)
-    local panel = screen.Components.RequirementsText
-    local has = rawget(_G, "HeroHasTrait")
-    local lines = {}
-    for _, box in ipairs(panel and textboxes.boxes(panel.Id) or {}) do
-        if type(box.text) == "string" and not box.faded and box.text ~= "BoonInfo_NoRequirements" then
-            local line = textboxes.message(box)
-            local name = type(box.value) == "table" and box.value.TraitName
-            if name and has and has(name) then
-                line = message.join("list", line, message.t("state.owned"))
-            end
-            lines[#lines + 1] = line
-        end
-    end
-    if #lines == 0 then
-        return nil
-    end
-    -- The game heads the panel "Offering Requirements"; one word says it.
-    lines[1] = message.join("words", message.t("boon.requires"), lines[1])
-    return message.join("list", table.unpack(lines, 1, #lines))
-end
-
 local function boon_item(name)
     local screen = game.screen(adapter.name)
     local container = screen and container_for(screen, name)
@@ -116,7 +93,7 @@ local function boon_item(name)
         item.state = message.join("list", item.state, message.game("TraitQuestItem"))
     end
     if screen.SelectedItem == button then
-        item.panel = requirements(screen)
+        item.panel = trait.requirements(screen)
     end
     return item
 end

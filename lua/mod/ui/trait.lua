@@ -117,4 +117,33 @@ function trait.item(boxes, options)
     return item
 end
 
+-- A boon's prerequisites as the game draws them on hover
+-- (CreateTraitRequirements, into screen.Components.RequirementsText, on the
+-- boon list and for a boon tracked as a Forget-Me-Not): a header such as
+-- "One of the following" and one line per boon, owned ones shown only by
+-- colour, so "owned" is said. A boon with none shows "(None In
+-- Particular)", left unsaid (decision, player): silence says the same. The
+-- panel's heading ("Offering Requirements") is said as one word before its
+-- first line, "requires". Nil when nothing is shown.
+function trait.requirements(screen)
+    local panel = screen.Components and screen.Components.RequirementsText
+    local has = rawget(_G, "HeroHasTrait")
+    local lines = {}
+    for _, box in ipairs(panel and textboxes.boxes(panel.Id) or {}) do
+        if type(box.text) == "string" and not box.faded and box.text ~= "BoonInfo_NoRequirements" then
+            local line = textboxes.message(box)
+            local name = type(box.value) == "table" and box.value.TraitName
+            if name and has and has(name) then
+                line = message.join("list", line, message.t("state.owned"))
+            end
+            lines[#lines + 1] = line
+        end
+    end
+    if #lines == 0 then
+        return nil
+    end
+    lines[1] = message.join("words", message.t("boon.requires"), lines[1])
+    return message.join("list", table.unpack(lines, 1, #lines))
+end
+
 return trait

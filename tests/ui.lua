@@ -125,7 +125,7 @@ ui.TEXT = {
     BountyBoard_RandomWeapon = { "Random Weapon" },
     BountyBoard_ClearMessageStreaks = { "current streak: {$TempTextData.CurrentStreak}        best streak: {$TempTextData.BestStreak}" },
     StarDust = { "Star Dust" },
-    MetaCurrency = { "Bones" },
+    MetaCurrency = { "Bones", "Trade for more." },
     WorldUpgradeScreen_Critical = { "INCANTATIONS" },
     WorldUpgradeScreen_Hidden = { "SECRETS" },
     SpellA = { "Fated Intervention", "Beseech the Three Fates." },
@@ -154,6 +154,16 @@ ui.TEXT = {
     Codex_EnemyStats = { "— vanquished: {#CodexVanquishedFormat}{$TempTextData.KillCount}" },
     Codex_DefaultGiftHint = { "{$TempTextData.CharacterName} would welcome an offering of {!TempTextData.ResourceIcon}." },
     GiftPoints = { "Nectar" },
+    InventoryScreen_ResourcesTab = { "Reagents" },
+    InventoryScreen_PinTab = { "Forget-Me-Nots" },
+    InventoryScreen_LineHistoryTab = { "Recent Remarks" },
+    MetaCurrency_Details = { "", "· Found in Erebus" },
+    MetaCurrency_Flavor = { "", "Old remains." },
+    MetaCardPointsCommon = { "Ashes", "Unlock Arcana." },
+    InventoryScreen_GiftNotWanted = { "Not Interested", "This does not seem a suitable gift." },
+    MoonPhase3 = { "Waxing Gibbous" },
+    Badge_Rank01_Tier01 = { "Wraith X" },
+    PlayerUnit = { "Melinoë" },
     AnyElement = { "Have 8{!Icons.EarthNoTooltip} or 8{!Icons.AllElementsBoonHack}" },
 }
 
@@ -234,6 +244,7 @@ function ui.setup()
     ui.trait_tray_functions(sim)
     ui.talent_functions(sim)
     ui.codex_functions(sim)
+    ui.inventory_functions(sim)
     G.Keywords = { Echo = "Echo" }
     G.ActiveScreens = {}
     G.ActiveScreenOrder = {}
@@ -1267,6 +1278,116 @@ function ui.open_codex(sim)
     G.CodexOpenChapter(screen, screen.Components.ChthonicGods)
     G.ActiveScreens.Codex = screen
     G.ActiveScreenOrder[#G.ActiveScreenOrder + 1] = "Codex"
+    return screen
+end
+
+-- The inventory's functions, as ResourceLogic draws them (the waits and
+-- pictures left out): a grid tab makes a button per item shown, the
+-- Forget-Me-Nots tab draws a page of tracked items from ScrollOffset, and
+-- hovering an item marks it viewed.
+function ui.inventory_functions(sim)
+    local G = sim.G
+    local next_id = 9600
+    G.MouseOverResourceItem = function(button)
+        G.GameState.ResourcesViewed[button.ResourceData.Name] = true
+        button.Screen.SelectedItem = button
+    end
+    G.InventoryScreenMouseOverPin = function(button)
+        button.Screen.SelectedPin = button
+    end
+    G.InventoryScreenUpdateVisibility = function(screen)
+        sim.calls[#sim.calls + 1] = { name = "InventoryScreenUpdateVisibility", args = screen.ScrollOffset }
+        local pins = G.GameState.StoreItemPins
+        for _, pin in ipairs(pins) do
+            screen.Components[pin.Name .. "Backing"] = nil
+        end
+        local first = #pins - screen.ScrollOffset
+        for index = first, math.max(1, first - screen.PinsPerPage + 1), -1 do
+            next_id = next_id + 1
+            local data = G[pins[index].StoreName][pins[index].Name]
+            screen.Components[data.Name .. "Backing"] = { Id = next_id, ItemData = data, Screen = screen,
+                OnMouseOverFunctionName = "InventoryScreenMouseOverPin" }
+        end
+    end
+    G.InventoryScreenSelectCategory = function(screen, button)
+        for _, name in ipairs(screen.ItemCategories[screen.ActiveCategoryIndex]) do
+            screen.Components[name] = nil
+        end
+        screen.ActiveCategoryIndex = button.CategoryIndex
+        local category = screen.ItemCategories[button.CategoryIndex]
+        if category.ShowPins then
+            screen.ScrollOffset = 0
+            G.InventoryScreenUpdateVisibility(screen)
+            return
+        end
+        for _, name in ipairs(category) do
+            next_id = next_id + 1
+            local button_data = { Id = next_id, ResourceData = G.ResourceData[name], Screen = screen, Viewable = true,
+                OnMouseOverFunctionName = "MouseOverResourceItem" }
+            local gift = screen.Args.GiftTarget
+            if gift and gift.Wants[name] then
+                button_data.OnPressedFunctionName = "GiveSelectedGift"
+            elseif gift then
+                button_data.MouseOverText = "InventoryScreen_GiftNotWanted"
+            end
+            screen.Components[name] = button_data
+        end
+    end
+end
+
+-- The inventory: Reagents (Bones, held and unviewed, one detail found and
+-- one not; Ashes, none held), Forget-Me-Nots (two tracked, one page each)
+-- and Recent Remarks (two lines). args: the screen's Args (GiftTarget).
+function ui.open_inventory(sim, args)
+    local G = sim.G
+    G.GameState.Resources = { MetaCurrency = 12, CosmeticsPoints = 100 }
+    G.GameState.ResourcesViewed = { MetaCardPointsCommon = true }
+    G.GameState.StoreItemPins = { { Name = "DecorA", StoreName = "WorldUpgradeData" },
+        { Name = "DecorB", StoreName = "WorldUpgradeData" } }
+    G.GameState.GamePhase, G.GameState.BadgeRank = 3, 1
+    G.GamePhaseData = { GamePhases = { [3] = { Text = "MoonPhase3" } } }
+    G.BadgeOrderData, G.BadgeData = { "BadgeA" }, { BadgeA = { Name = "Badge_Rank01_Tier01" } }
+    G.WorldUpgradeData = { DecorA = { Name = "DecorA", Cost = { CosmeticsPoints = 450 } },
+        DecorB = { Name = "DecorB", Cost = { CosmeticsPoints = 5 } } }
+    G.HasResources = function(costs)
+        for resource, amount in pairs(costs) do
+            if (G.GameState.Resources[resource] or 0) < amount then
+                return false
+            end
+        end
+        return true
+    end
+    G.IsGameStateEligible = function(_, requirements)
+        return not requirements.Locked
+    end
+    G.ResourceData = {
+        MetaCurrency = { Name = "MetaCurrency", ExtraDescriptions = {
+            { TextId = "MetaCurrency_Details" },
+            { TextId = "BonesSecret", Requirements = { Locked = true } },
+        } },
+        MetaCardPointsCommon = { Name = "MetaCardPointsCommon" },
+    }
+    G.EnemyData = { NPC_Hecate_01 = { Name = "NPC_Hecate_01" } }
+    G.CurrentRun.LineHistory = { { SourceName = "NPC_Hecate_01", Text = "Hecate_0001" },
+        { SourceName = "Default", SpeakerName = "PlayerUnit", RawText = "{#Emph}Hello." } }
+    local screen = {
+        Name = "InventoryScreen", KeepOpen = true, ActiveCategoryIndex = 1, ScrollOffset = 0, PinsPerPage = 1,
+        Args = args or {},
+        ItemCategories = {
+            { Name = "InventoryScreen_ResourcesTab", "MetaCurrency", "MetaCardPointsCommon" },
+            { Name = "InventoryScreen_PinTab", ShowPins = true, OpenFunctionName = "InventoryScreenDisplayPins" },
+            { Name = "InventoryScreen_LineHistoryTab", OpenFunctionName = "InventoryScreenDisplayLineHistory" },
+        },
+        Components = {
+            CloseButton = { Id = 9591, OnPressedFunctionName = "CloseInventoryScreen", X = 1700, Y = 1000 },
+            ScrollRight = { Id = 9592, OnPressedFunctionName = "InventoryScreenNextCategory", X = 1600, Y = 1000 },
+        },
+    }
+    G.CreateTextBox({ Id = 9591, Text = "Menu_Exit" })
+    G.CreateTextBox({ Id = 9592, Text = "Menu_NextCategory" })
+    G.InventoryScreenSelectCategory(screen, { CategoryIndex = 1 })
+    G.ActiveScreens.InventoryScreen = screen
+    G.ActiveScreenOrder[#G.ActiveScreenOrder + 1] = "InventoryScreen"
     return screen
 end
 
