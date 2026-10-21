@@ -31,19 +31,56 @@ local NBSP = "\194\160"
 
 local SIGILS = { ["$"] = "var", ["!"] = "icon", ["^"] = "include" }
 
--- Whether the text at `at` (past spaces and formats) starts with `words`
--- as a whole: an icon drawn before its own name ("{!Icons.ManaCrystal}
--- Grasp") is not named twice.
-local function named_after(source, at, words)
-    if words == "" then
-        return false
-    end
+-- The text at `at`, past spaces and formats.
+local function next_text(source, at)
     local rest = source:sub(at)
     repeat
         local before = rest
         rest = rest:gsub("^" .. SPACE .. "+", ""):gsub("^{#[^{}]*}", "")
     until rest == before
-    return rest:sub(1, #words) == words and not rest:sub(#words + 1, #words + 1):find("[0-9A-Za-z\128-\255]")
+    return rest
+end
+
+local WORD_BYTE = "[0-9A-Za-z\128-\255]"
+
+-- Whether the text at `at` (past spaces and formats, a variable there
+-- filled in) names what `words` name: an icon drawn before its own name
+-- ("{!Icons.ManaCrystal} Grasp", "{!Icons.ToolRodIcon}
+-- {$...ToolFishingRod.Name}") is not named twice. The name may be the
+-- singular or plural ("Fangs" before "Fang"), or, for a name of several
+-- words, longer in its last word ("Full Moon" before "Full Moonglow"); a
+-- one-word name must match whole ("Life" before "Lifeless" stays).
+local function named_after(source, at, words, resolve)
+    if words == "" then
+        return false
+    end
+    local rest = next_text(source, at)
+    local body, after = rest:match("^{%$([^{}]*)}()")
+    if body and resolve then
+        local value = resolve("var", body)
+        rest = (type(value) == "string" and value or "") .. rest:sub(after)
+    end
+    if rest:sub(1, #words) == words and not rest:sub(#words + 1, #words + 1):find(WORD_BYTE) then
+        return true
+    end
+    local head, last = words:match("^(.-)([^ ]+)$")
+    local word = rest:sub(1, #head) == head and rest:sub(#head + 1):match("^(" .. WORD_BYTE .. "+)")
+    if not word then
+        return false
+    end
+    for _, ending in ipairs({ "s", "es" }) do
+        if word .. ending == last or last .. ending == word then
+            return true
+        end
+    end
+    return head ~= "" and word:sub(1, #last) == last
+end
+
+-- Whether another icon the resolver names follows at `at`, past spaces
+-- and formats: icons in a row are a list ("Earth, Water, Air").
+local function icon_after(source, at, resolve)
+    local body = next_text(source, at):match("^{!([^{}]*)}")
+    return body ~= nil and type(resolve("icon", body)) == "string"
 end
 
 -- Whether a keyword label ("{$Keywords.RecipeSpell}:") follows at `at`,
@@ -80,7 +117,7 @@ local function replace_braces(source, resolve)
             end
         end
         local words = resolve and resolve(kind, body)
-        if kind == "icon" and type(words) == "string" and named_after(source, after, words) then
+        if kind == "icon" and type(words) == "string" and named_after(source, after, words, resolve) then
             return ""
         end
         if type(words) == "string" then
@@ -92,6 +129,13 @@ local function replace_braces(source, resolve)
             end
             if kind == "icon" and label_after(source, after) then
                 return " " .. words .. ", "
+            end
+            -- An icon standing for a line break is the break alone.
+            if words == "\n" then
+                return words
+            end
+            if kind == "icon" and icon_after(source, after, resolve) then
+                return " " .. words .. locale.punctuation("list")
             end
             return " " .. words .. " "
         end
@@ -122,7 +166,9 @@ end
 
 -- A line break: the language's sentence break (locale "sentence"), or
 -- only the space between words when the text before already ends in a
--- mark.
+-- mark, or when the break wraps a sentence: written with a space before
+-- it, after a lowercase word ("influences your \n {RU} Dash", English
+-- only; lists of prompts are written "Talk\n {SI} Salute").
 local function break_lines(source)
     source = source:gsub("\\n", "\n"):gsub("\\break" .. SPACE .. "*%-?[0-9]*", "\n")
     -- A break with nothing after it ends nothing.
@@ -132,7 +178,9 @@ local function break_lines(source)
         if at == 1 then
             return ""
         end
-        if text.ends_clause(original:sub(1, at - 1)) then
+        local before = original:sub(1, at - 1)
+        if text.ends_clause(before)
+            or (original:sub(at, at) ~= "\n" and before:find("[a-z]$")) then
             return locale.punctuation("words")
         end
         return locale.punctuation("sentence")

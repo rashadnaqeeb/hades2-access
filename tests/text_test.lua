@@ -114,6 +114,38 @@ test("an icon drawn before its own name is not named twice", function()
     eq(text.clean("{!Icons.Health} Lifeless", resolve), "Life Lifeless")
 end)
 
+test("an icon's name may follow as a variable, in the plural, or longer in its last word", function()
+    local function resolve(kind, name)
+        if kind == "icon" then
+            return ({ ["Icons.ToolRodIcon"] = "Rod of Fishing", ["Icons.PlantQFang"] = "Fangs",
+                ["Icons.Moon_Full"] = "Full Moon" })[name]
+        elseif kind == "var" then
+            return ({ ["Tools.Rod.Name"] = "Rod of Fishing" })[name]
+        end
+    end
+    eq(text.clean("Use the {!Icons.ToolRodIcon} {$Tools.Rod.Name} here.", resolve), "Use the Rod of Fishing here.")
+    eq(text.clean("{!Icons.PlantQFang} Fang", resolve), "Fang")
+    eq(text.clean("{!Icons.Moon_Full} Full Moonglow", resolve), "Full Moonglow")
+    eq(text.clean("{!Icons.Moon_Full} Fullness", resolve), "Full Moon Fullness")
+end)
+
+test("icons in a row are a list", function()
+    local function resolve(kind, name)
+        if kind == "icon" then
+            return ({ ["Icons.Earth"] = "Earth", ["Icons.Water"] = "Water", ["Icons.Fire"] = "Fire" })[name]
+        end
+    end
+    eq(text.clean("The more {!Icons.Earth} {!Icons.Water} {!Icons.Unknown} {!Icons.Fire} you have.", resolve),
+        "The more Earth, Water Fire you have.")
+    eq(text.clean("{!Icons.Earth} {!Icons.Water} {!Icons.Fire} Elements", resolve), "Earth, Water, Fire Elements")
+end)
+
+test("a break wrapping a sentence, written after a lowercase word and a space, is a space", function()
+    eq(text.clean("Influences your \\n {$Keywords.Dash}."), "Influences your.")
+    eq(text.clean("Strongly influences your \\n Dash."), "Strongly influences your Dash.")
+    eq(text.clean("Talk\\n Salute"), "Talk. Salute")
+end)
+
 test("a word's optional ending follows the number before it, else is joined on", function()
     local locale = require("core.locale")
     locale.clear()

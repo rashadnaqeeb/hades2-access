@@ -465,3 +465,13 @@ Enemies are not listed. Things the player can salute but not use are listed wher
 - Tall Order read "8 Earth, 8 Water, 8 Air, or 8, you deal more damage": its last picture is `{!Icons.AllElementsBoonHack}`, which the game draws with the Fire picture (IconData's TexturePath, GUI\Icons\Element_Fire_Text). An icon the icon table does not name is now read as a named icon drawn with the same picture, so aliases need no entry of their own.
 - Decision (player): a boon with no prerequisites reads nothing for them; the panel's "(None In Particular)" (BoonInfo_NoRequirements, drawn only by the boon list) is left out.
 - Decision (player): the panel's heading, "Offering Requirements", is said as "requires" before its first line ("requires One of the Following: ...").
+
+### 2026-10-21: keyword definitions, and faults they exposed
+
+- Every keyword the game defines (KeywordList, and one per resource from its TooltipId) was listed as the mod speaks it, for a coming setting with three levels of keyword definitions (all, a middle filter leaving out controls, places, characters and resources, none). 391 keywords, 295 distinct definitions spoken. The list is generated into recon/out/keywords.md (game text, not committed).
+- Faults it exposed, fixed in the cleaner and the icon table, each as a rule:
+  - An icon followed by its own name is dropped when that name comes from a variable ("the {!Icons.ToolRodIcon} {$...ToolFishingRod.Name}" read "Rod of Fishing Rod of Fishing"), is the singular or plural ("{!Icons.PlantQFang} Fang", Fangs Fang), or, for a name of several words, extends its last word ("{!Icons.Moon_Full} Full Moonglow"). A one-word name still has to match whole ("Life" before "Lifeless" stays).
+  - Icons in a row with nothing between are a list: "the more Earth, Water, Air, Fire, Aether you have".
+  - A line break written with a space before it, after a lowercase word, wraps a sentence and is a space: the English Rush Boon text breaks "influences your \n {RU} Dash", which read "influences your. Space Dash". Other languages have no break there; prompt lists are written "Talk\n {SI} Salute" and still break. An icon standing for a line break (ObjectiveSeparator) is the break alone.
+  - Unnamed markers: DeathIcon is the game's own "Night's Embrace"; the door markers RunReward and MetaReward are "the Major Find symbol" and "the Minor Find symbol", and the health bar mark of a cursed foe (VulnerabilityIcon) "the curse symbol" (mod words).
+- Blank numbers in some definitions ("Lasts Sec.") are filled by the boon being read, as in play; not a fault.

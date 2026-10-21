@@ -53,5 +53,9 @@
   "MetaRank1_Icon": "game:ShrineLevel1",
   "MetaRank2_Icon": "game:ShrineLevel2",
   "MetaRank3_Icon": "game:ShrineLevel3",
-  "MetaRank4_Icon": "game:ShrineLevel4"
+  "MetaRank4_Icon": "game:ShrineLevel4",
+  "RunReward": "the Major Find symbol",
+  "MetaReward": "the Minor Find symbol",
+  "VulnerabilityIcon": "the curse symbol",
+  "DeathIcon": "game:DeathIcon"
 }
