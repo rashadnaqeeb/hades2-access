@@ -11,6 +11,7 @@
 local controls = require("core.graph.controls")
 local log = require("core.log")
 local message = require("core.message")
+local prompts = require("mod.world.prompts")
 local screens = require("mod.ui.screens")
 local speech = require("mod.speech")
 local teleport = require("mod.world.teleport")
@@ -61,15 +62,19 @@ end
 
 -- A landing where the thing did not become the use target should not
 -- happen; it is logged and spoken as a landing.
+-- The landing speaks the thing with what the player can do there (its use
+-- prompt, kept back by mod.world.prompts while she moved).
 local function arrived(thing)
+    prompts.hold()
     return function(result)
+        local actions = prompts.release(thing.id)
         if result == "blocked" then
             speech.say(t("teleport.failed"), { interrupt = true })
             return
         elseif result == "near" then
             log.warn("teleport: landed by %s, but it is not the use target", thing.name:resolve())
         end
-        speech.say(thing.name, { interrupt = true })
+        speech.say(message.join("list", thing.name, actions), { interrupt = true })
     end
 end
 

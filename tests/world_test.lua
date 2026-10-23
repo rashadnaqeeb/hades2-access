@@ -578,3 +578,103 @@ test("an exit whose room holds what a prophecy asks for says so, as the game mar
     press(sim, "Right")
     eq(said(sim), "! Exits, Pom of Power, miniboss, Fated Choice")
 end)
+
+-- Prompts, labels and floating text -------------------------------------------
+
+ui.TEXT.UseFountain = { "Drink" }
+ui.TEXT.NPCUseTextTalkAndGift = { "Talk\n Gift" }
+ui.TEXT.UseLoot = { "Take" }
+ui.TEXT.FountainTimer = { "{$TempTextData.Left} Whiles" }
+ui.TEXT.OutOfMoney = { "Out of Gold!" }
+ui.TEXT.Ordered = { "{$MailboxStatus.BuyName} Ordered!" }
+ui.TEXT.BlockHit = { "Blocked!" }
+
+-- The game's prompt, label and floating text functions, as the game draws
+-- them, installed as the game does on a script run (a new generation).
+local function world_text(sim)
+    local G = sim.G
+    local next_id = 5000
+    G.ScreenAnchors = { UsePrompts = {} }
+    G.ShowUseButton = function(id, target)
+        next_id = next_id + 1
+        G.ScreenAnchors.UsePrompts[id] = next_id
+        G.CreateTextBox({ Id = next_id, Text = target.UseText, LuaKey = "TempTextData", LuaValue = target })
+    end
+    G.SpawnObstacle = function(args)
+        next_id = next_id + 1
+        sim.at[next_id] = { X = args.LocationX, Y = args.LocationY }
+        return next_id
+    end
+    G.InCombatTextArgs = function() end
+    G.CheckCooldownNoTrigger = function(name)
+        return name ~= "BlockedByCooldown"
+    end
+    sim.host.tick(0.016, 1)
+end
+
+test("coming near a thing says its name and what the player can do there", function()
+    local sim = setup()
+    room(sim)
+    world_text(sim)
+    sim.G.ShowUseButton(40, { UseText = "NPCUseTextTalkAndGift" })
+    eq(said(sim), "Hecate, Talk. Gift")
+end)
+
+test("text floating over a thing is read with it, between its name and its prompt", function()
+    local sim = setup()
+    room(sim)
+    world_text(sim)
+    local G = sim.G
+    local timer = G.SpawnObstacle({ Name = "BlankObstacle", DestinationId = 30 })
+    G.CreateTextBox({ Id = timer, Text = "FountainTimer", LuaKey = "TempTextData", LuaValue = { Left = 3 } })
+    -- Floating combat text is not a label.
+    local riser = G.SpawnObstacle({ Name = "BlankObstacleNoTimeModifier", DestinationId = 30 })
+    G.CreateTextBox({ Id = riser, Text = "OutOfMoney" })
+    G.ShowUseButton(30, { UseText = "UseFountain" })
+    eq(said(sim), "Fountain, 3 Whiles, Drink")
+    G.Destroy({ Id = timer })
+    G.ShowUseButton(30, { UseText = "UseFountain" })
+    eq(said(sim), "Fountain, Drink", "a destroyed label is gone")
+end)
+
+test("a teleport's landing says the thing with its prompt, and things passed on the way are not spoken", function()
+    local sim = setup()
+    room(sim)
+    world_text(sim)
+    local G = sim.G
+    local teleport = G.Teleport
+    G.Teleport = function(args)
+        teleport(args)
+        G.ShowUseButton(31, { UseText = "UseLoot" })
+        local target = G.SessionMapState.ActiveUseTarget
+        if target then
+            G.ShowUseButton(target.ObjectId, { UseText = "UseLoot" })
+        end
+    end
+    press(sim, "M")
+    sim.host.tick(0.016, 0)
+    press(sim, "Right")
+    local count = #sim.spoken
+    press(sim, "Return")
+    eq(said(sim), "! Hermes, Take")
+    eq(#sim.spoken, count + 1, "only the landing is spoken")
+    G.ShowUseButton(31, { UseText = "UseLoot" })
+    eq(said(sim), "Flora, Take", "prompts are spoken again after the landing")
+end)
+
+test("floating text is spoken with its data, unless over an enemy or still cooling", function()
+    local sim = setup()
+    room(sim)
+    world_text(sim)
+    local G = sim.G
+    G.InCombatTextArgs({ TargetHero = true, Text = "OutOfMoney" })
+    eq(said(sim), "Out of Gold!")
+    G.InCombatTextArgs({ TargetId = 30, Text = "Ordered", LuaKey = "MailboxStatus", LuaValue = { BuyName = "Psyche" } })
+    eq(said(sim), "Psyche Ordered!")
+    local count = #sim.spoken
+    G.InCombatTextArgs({ TargetId = 41, Text = "BlockHit" })
+    G.InCombatTextArgs({ TargetHero = true, Text = "BlockedByCooldown", Cooldown = 1 })
+    eq(#sim.spoken, count, "nothing over the Swarmer, nothing still cooling")
+    G.InCombatTextArgs({ TargetId = 40, Text = "BlockHit" })
+    eq(said(sim), "Blocked!", "over an NPC it is spoken")
+end)

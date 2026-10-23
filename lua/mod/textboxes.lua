@@ -28,7 +28,9 @@ local MAX_RECORDS = 3000
 -- reader can ask what changed since a moment). Kept on the Lua host, which
 -- outlives module reloads, so a reload keeps an open screen's text; a fresh
 -- Lua environment (a save load) starts empty.
-local S = { records = {}, count = 0, serial = 0, alpha = {} }
+-- Labels are kept as label id -> the id of the thing they float over
+-- (owners), with their count (owned).
+local S = { records = {}, count = 0, serial = 0, alpha = {}, owners = {}, owned = 0 }
 
 local function transparent(color)
     return type(color) == "table" and color[4] == 0
@@ -67,15 +69,25 @@ local function drop_text(id, affect)
     S.count = S.count - 1
 end
 
--- A destroyed component: its text and its fade.
+-- A destroyed component: its text, its fade and its owner.
 local function forget(id)
     S.alpha[id] = nil
+    if S.owners[id] then
+        S.owners[id] = nil
+        S.owned = S.owned - 1
+    end
     drop_text(id)
 end
 
--- Keeps only the records of components on open screens.
+-- Keeps only the records of components on open screens and of labels.
 local function prune()
     local kept, kept_count = {}, 0
+    for id in pairs(S.owners) do
+        if S.records[id] then
+            kept[id] = S.records[id]
+            kept_count = kept_count + 1
+        end
+    end
     for _, screen in pairs(rawget(_G, "ActiveScreens") or {}) do
         for _, component in pairs(type(screen) == "table" and screen.Components or {}) do
             local id = type(component) == "table" and component.Id
@@ -86,6 +98,19 @@ local function prune()
         end
     end
     S.records, S.count = kept, kept_count
+end
+
+-- Forgets the owners of labels that never got text (a blank obstacle
+-- used for an animation, or one left behind by a room change).
+local function prune_owners()
+    local owners, owned = {}, 0
+    for id, owner in pairs(S.owners) do
+        if S.records[id] then
+            owners[id] = owner
+            owned = owned + 1
+        end
+    end
+    S.owners, S.owned = owners, owned
 end
 
 local function on_create(args)
@@ -188,6 +213,8 @@ function textboxes.load(host)
     host.textboxes = host.textboxes or { records = {}, count = 0, serial = 0 }
     S = host.textboxes
     S.alpha = S.alpha or {}
+    S.owners = S.owners or {}
+    S.owned = S.owned or 0
     host.wrap("CreateTextBox", {
         after = function(_, args)
             on_create(args)
@@ -206,6 +233,25 @@ function textboxes.load(host)
                 each_id(args, function(id)
                     S.alpha[id] = args.Fraction
                 end)
+            end
+        end,
+    })
+    -- A label is a blank obstacle spawned at a thing in the world, with
+    -- text put on it later: a timer over the mailbox or the cauldron, a
+    -- chat bubble over a shade. Floating combat text uses
+    -- BlankObstacleNoTimeModifier and is not a label.
+    host.wrap("SpawnObstacle", {
+        after = function(results, args)
+            local id = results[1]
+            if type(args) == "table" and args.Name == "BlankObstacle" and args.DestinationId ~= nil
+                and type(id) == "number" and id > 0 then
+                if S.owned >= MAX_RECORDS then
+                    prune_owners()
+                end
+                if not S.owners[id] then
+                    S.owned = S.owned + 1
+                end
+                S.owners[id] = args.DestinationId
             end
         end,
     })
@@ -237,6 +283,26 @@ end
 -- The last fade asked of a component (0 to 1), or nil if none was seen.
 function textboxes.alpha(id)
     return id and S.alpha[id]
+end
+
+-- The labels floating over a thing in the world (object id), as Messages
+-- in the order they were made: the text shown on each, none faded out.
+function textboxes.labels(owner)
+    local ids = {}
+    for id, of in pairs(S.owners) do
+        if of == owner and S.alpha[id] ~= 0 then
+            ids[#ids + 1] = id
+        end
+    end
+    table.sort(ids)
+    local labels = {}
+    for _, id in ipairs(ids) do
+        local box = textboxes.shown(id)
+        if box then
+            labels[#labels + 1] = textboxes.message(box)
+        end
+    end
+    return labels
 end
 
 -- The boxes recorded on a component, or an empty list.

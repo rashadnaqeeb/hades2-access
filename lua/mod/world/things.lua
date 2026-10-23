@@ -700,4 +700,22 @@ function things.gather()
     return columns
 end
 
+-- A thing's name as the list gives it (with its column's words: a door's
+-- reward, a Dora's area), else its name from its object, else nil.
+function things.name(id)
+    local columns = things.gather()
+    for _, column in ipairs(things.COLUMNS) do
+        for _, thing in ipairs(columns[column]) do
+            if thing.id == id then
+                return thing.name
+            end
+        end
+    end
+    local state = map_state()
+    local obstacles = type(state.ActiveObstacles) == "table" and state.ActiveObstacles or {}
+    local enemies = global("ActiveEnemies")
+    local object = obstacles[id] or (type(enemies) == "table" and enemies[id]) or nil
+    return type(object) == "table" and name_of(object) or nil
+end
+
 return things

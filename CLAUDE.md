@@ -34,6 +34,7 @@ History, spike results, the framework plan and the reasons behind decisions are 
 
 - Exits `MapState.OfferedExitDoors` (`ReadyToUse` when unlocked; `door.Room.ChosenRewardType`); enemies and NPCs `ActiveEnemies`; obstacles and rewards `MapState.ActiveObstacles`. Filter with `IsUseable({ Id = id })`: most obstacles with `UseText` are scenery. The hero is `CurrentRun.Hero.ObjectId`.
 - "Can the player use this from here": `OnActiveUseTarget` / `OnActiveUseTargetLost`, or `SessionMapState.ActiveUseTarget`. `GetUseTargetId({})` is the UI cursor's target, not the world's.
+- Text in the world: the use prompt is drawn by `ShowUseButton` (from `GetUseText`) on `ScreenAnchors.UsePrompts[id]`, and not while a screen is open; every floating pop-up goes through `InCombatTextArgs`; a lasting label (the mailbox's timer, a chat bubble) is text on a `BlankObstacle` spawned with `DestinationId` = its thing.
 - `Teleport({ Id = hero, OffsetX = x, OffsetY = y })` with no destination is absolute. `GetLocation`, `GetDistance`, `HasLineOfSight`, `IsLocationBlocked` work from Lua. `GetMapName` does not exist.
 
 ### Text and audio

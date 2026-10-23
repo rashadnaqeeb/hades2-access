@@ -24,7 +24,9 @@ local screens = require("mod.ui.screens")
 local settings = require("mod.settings")
 local speech = require("mod.speech")
 local textboxes = require("mod.textboxes")
+local world_floating = require("mod.world.floating")
 local world_list = require("mod.world.list")
+local world_prompts = require("mod.world.prompts")
 
 local main = {}
 
@@ -52,6 +54,8 @@ function main.load(loading_host)
     menus.load(input)
     screens.load(input, host)
     world_list.load(input)
+    world_prompts.load(host)
+    world_floating.load(host)
     log.info("module loaded")
 end
 
