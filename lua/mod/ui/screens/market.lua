@@ -79,6 +79,25 @@ local function held(resource)
     return ((global("GameState") or {}).Resources or {})[resource] or 0
 end
 
+-- "you have 580": how many of a resource the player holds, read live.
+function adapter.held(resource)
+    return message.t("market.held", { n = held(resource) })
+end
+
+-- Fills an item from a trade that buys (data: BuyName, BuyAmount, Cost):
+-- what it gives and how many ("Psyche x5"), its price, and can't afford.
+-- Shared with the mailbox (mod.ui.screens.mailbox), which takes orders
+-- the same way.
+function adapter.buying(item, data)
+    item.name = message.join("words", message.game(data.BuyName),
+        message.game("MarketScreen_BuyAmount", { data = { TempTextData = data } }))
+    item.value = resources.price(data.Cost)
+    if not resources.affordable(data.Cost or {}) then
+        item.disabled = message.t("state.unaffordable")
+    end
+    return item
+end
+
 -- The resource a selling trade takes.
 local function taken(data)
     for resource in pairs(type(data.Cost) == "table" and data.Cost or {}) do
@@ -102,15 +121,10 @@ local function trade_item(name, key)
         item.value = message.t("market.trade", { get = resources.price({ [data.BuyName] = data.BuyAmount }) })
     else
         shown = data.BuyName
-        item.name = message.join("words", message.game(data.BuyName),
-            message.game("MarketScreen_BuyAmount", { data = { TempTextData = data } }))
-        item.value = resources.price(data.Cost)
-        if not resources.affordable(data.Cost or {}) then
-            item.disabled = message.t("state.unaffordable")
-        end
+        adapter.buying(item, data)
     end
     item.state = function()
-        return message.join("list", message.t("market.held", { n = held(shown) }),
+        return message.join("list", adapter.held(shown),
             fresh == data.BuyName and not selling and message.t("state.new") or nil)
     end
     for _, box in ipairs(textboxes.boxes(button.Id)) do
@@ -121,8 +135,9 @@ local function trade_item(name, key)
     return item
 end
 
--- Lands on a trade, turning the page to it first.
-local function land(name, key)
+-- Lands on a trade, turning the page to it first (WeaponShopUpdateVisibility,
+-- which the mailbox pages with too).
+function adapter.land(name, key)
     local button, screen = game.component(name, key)
     if not button then
         return
@@ -151,7 +166,7 @@ function adapter.build(screen, b, name)
         if type(button) == "table" and type(button.Data) == "table" and not button.Data.SoldOut then
             local fields = game.bind(name, key, { land_group = "trades" })
             fields.land = function()
-                land(name, key)
+                adapter.land(name, key)
             end
             b:add(key, info.control(function()
                 return trade_item(name, key)
