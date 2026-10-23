@@ -96,6 +96,7 @@ local GAME_NAMES = {
     QuestLog = "QuestLogScreen_Title",
     GhostAdmin = "GhostAdminScreen_Title",
     ShovelPoint = "DiggingPoint",
+    StoreRewardRandomStack = "RandomPom", -- Charon's Pom Slice: "Buy Power-Up"
 }
 
 -- Skelly's trophies for clearing with Fear, by object id: the banner
@@ -125,6 +126,24 @@ local function cosmetic_of(id)
     return best
 end
 
+-- The resource a drop gives, when it gives just one (a boss's drop,
+-- MixerNBossDrop: Wool), by the resource's name; else nil.
+local function resource_drop_name(name)
+    local data = (global("ConsumableData") or {})[name]
+    local adds = type(data) == "table" and data.AddResources
+    if type(adds) ~= "table" then
+        return nil
+    end
+    local only = nil
+    for resource in pairs(adds) do
+        if only then
+            return nil
+        end
+        only = resource
+    end
+    return only and resources.name(only) or nil
+end
+
 local function name_of(object)
     local trophy = TROPHIES[object.ObjectId]
     if trophy and gametext.has(trophy) then
@@ -152,6 +171,10 @@ local function name_of(object)
         if type(parent) == "string" and gametext.has(parent) then
             return message.game(parent)
         end
+    end
+    local resource = type(object.Name) == "string" and resource_drop_name(object.Name)
+    if resource then
+        return resource
     end
     local cosmetic = object.ObjectId and cosmetic_of(object.ObjectId)
     if cosmetic and gametext.has(cosmetic) then
@@ -186,6 +209,12 @@ local function reward_name(reward, loot, encounter)
         return t("reward.clockwork", { n = type(run) == "table" and run.RemainingClockworkGoals or 0 })
     elseif reward == nil or reward == "Story" then
         return t("reward.story")
+    end
+    if type(reward) == "string" and not gametext.has(reward) then
+        local resource = resource_drop_name(reward)
+        if resource then
+            return resource
+        end
     end
     return game_name(reward)
 end
@@ -574,11 +603,12 @@ function things.gather()
     end
 
     -- Charon's wares, before the rewards they would also count as: each
-    -- by the thing on sale, with its price.
+    -- by the thing on sale, with its price. The game blanks a ware's slot
+    -- when it is bought (StoreLogic), so the list has gaps: every slot.
     local loot = global("LootObjects")
     local obstacles = type(state.ActiveObstacles) == "table" and state.ActiveObstacles or {}
     local store = type(current.Store) == "table" and current.Store.SpawnedStoreItems or nil
-    for _, item in ipairs(type(store) == "table" and store or {}) do
+    for _, item in pairs(type(store) == "table" and store or {}) do
         local id = object_id(item)
         local ware = id and (type(loot) == "table" and loot[id] or obstacles[id])
         if type(ware) == "table" and useable(id) then

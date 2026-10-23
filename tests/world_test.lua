@@ -508,13 +508,14 @@ test("a thing amid floor traps is reached from a trap", function()
     eq(said(sim), "! Fountain")
 end)
 
-test("Charon's wares are named by what is on sale, with the price, once", function()
+test("Charon's wares are named by what is on sale, with the price, once, after one was bought too", function()
     ui.TEXT.Money_Short = { "Gold" }
     ui.TEXT.ZeusUpgrade = { "Zeus" }
     local sim = setup()
     room(sim, function(G, place)
         G.LootObjects[50] = place(50, 0, -300, { Name = "ZeusUpgrade", ResourceCosts = { Money = 150 } })
-        G.CurrentRun.CurrentRoom.Store = { SpawnedStoreItems = { { ObjectId = 50, KitId = 9 } } }
+        -- The first ware was bought: the game blanks its slot.
+        G.CurrentRun.CurrentRoom.Store = { SpawnedStoreItems = { [1] = nil, [2] = { ObjectId = 50, KitId = 9 } } }
         G.ResourceData = { Money = { CostTextId = "Money_Short" } }
     end)
     press(sim, "M")
@@ -822,4 +823,21 @@ test("coming near a shut door names it by its kind, not its internal name", func
     eq(said(sim), "Side room, Proceed?")
     sim.G.ShowUseButton(36, { UseText = "UseExitDoorWhileLocked" })
     eq(said(sim), "Exit, Proceed?")
+end)
+
+test("Charon's Pom Slice, and a drop giving one resource named by the resource", function()
+    local sim = setup()
+    ui.TEXT.RandomPom = { "{!Icons.RandomPom} Pom Slice" }
+    ui.TEXT.MixerNBoss = { "Wool" }
+    room(sim, function(G, place)
+        G.ConsumableData = { MixerNBossDrop = { AddResources = { MixerNBoss = 1 } } }
+        G.MapState.OfferedExitDoors[11].Room = { ChosenRewardType = "MixerNBossDrop" }
+        G.MapState.ActiveObstacles[37] = place(37, 0, 1000, { Name = "StoreRewardRandomStack",
+            OnUsedFunctionName = "UseConsumableItem", UseText = "UseStoreRewardRandomStack" })
+    end)
+    sim.G.ConsumableData.StoreRewardRandomStack = {}
+    press(sim, "M")
+    sim.host.tick(0.016, 0)
+    press(sim, "Left")
+    eq(said(sim), "! Exits, Wool")
 end)
