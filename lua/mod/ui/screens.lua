@@ -89,7 +89,7 @@ local ADAPTERS = { "upgrade_choice", "boon_info", "dialog", "trait_tray", "spell
     "keepsake_rack", "meta_upgrade_cards", "meta_upgrade_upgrades",
     "weapon_shop", "weapon_upgrade", "shrine", "cosmetics_shop",
     "bounty_board", "ghost_admin", "quest_log", "codex", "inventory", "market", "music_player", "run_history", "game_stats",
-    "familiar_costume" }
+    "familiar_shop", "familiar_costume" }
 
 local NOT_READY_WARNING = 3
 

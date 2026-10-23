@@ -213,6 +213,15 @@ ui.TEXT = {
     CostumeC = { "Cherubic", "Lovable appearance." },
     CostumeD = { "Draconic", "Scaly appearance." },
     Menu_Pin = { "{IP} PIN" },
+    FamiliarShopScreen_Title = { "Familiar Bonds" },
+    FamiliarShopScreen_Hint = { "a familiar can grow mighty" },
+    FamiliarShopUpgrade = { "{$TooltipData.UpgradeName} {#AltUpgradeFormat}{$TooltipData.AspectRarityText}" },
+    FamiliarShop_Select = { "{SL} CHOOSE" },
+    TraitLevel_AspectLvl2 = { "Rank II" },
+    TraitLevel_AspectLvl3 = { "Rank III" },
+    LifeBond2 = { "Life Bond", "You have +{$TooltipData.ExtractData.Bonus} Life." },
+    LifeBond2_Upgrade = { nil, "You have +{$TooltipData.Old.ExtractData.Bonus} → +{$TooltipData.New.ExtractData.Bonus} Life." },
+    ClawBond3 = { "Claw Bond", "Claws {$TooltipData.ExtractData.Count} times." },
     AnyElement = { "Have 8{!Icons.EarthNoTooltip} or 8{!Icons.AllElementsBoonHack}" },
 }
 
@@ -297,6 +306,7 @@ function ui.setup()
     ui.market_functions(sim)
     ui.music_player_functions(sim)
     ui.costume_functions(sim)
+    ui.familiar_shop_functions(sim)
     ui.run_history_functions(sim)
     G.Keywords = { Echo = "Echo" }
     G.ActiveScreens = {}
@@ -1088,6 +1098,63 @@ function ui.open_costumes(sim)
     end
     G.ActiveScreens.FamiliarCostumeShop = screen
     G.ActiveScreenOrder[#G.ActiveScreenOrder + 1] = "FamiliarCostumeShop"
+    return screen
+end
+
+-- The familiar screen's functions: hovering marks an upgrade viewed,
+-- choosing one buys it.
+function ui.familiar_shop_functions(sim)
+    local G = sim.G
+    G.MouseOverFamiliarShopItem = function(button)
+        G.GameState.WorldUpgradesViewed[button.Data.Name] = true
+    end
+    G.HandleFamiliarShopPurchase = function(_, button)
+        G.GameState.FamiliarUpgrades[button.Data.Name] = true
+    end
+end
+
+-- Frinos's bonds, as FamiliarShopScreenDisplayCategory draws them: choosing
+-- (Life Bond rank II to get, unviewed; Claw Bond at rank III), or read-only
+-- (both had).
+function ui.open_familiar_shop(sim, read_only)
+    local G = sim.G
+    G.GameState.WorldUpgradesViewed = {}
+    G.GameState.FamiliarUpgrades = { ClawBond3 = true }
+    G.TraitRarityData = { AspectRarityText = { "TraitLevel_AspectLvl1", "TraitLevel_AspectLvl2", "TraitLevel_AspectLvl3" } }
+    local screen = { Name = "FamiliarShop", KeepOpen = true, ReadOnly = read_only, NumItems = 0, ScrollOffset = 0,
+        ItemsPerPage = 5, OpenedFrom = { Name = "FrogFamiliar" },
+        Components = {
+            TitleText = { Id = 9691 }, HintText = { Id = 9692 },
+            CloseButton = { Id = 9693, OnPressedFunctionName = read_only and "CloseFamiliarShopScreen" or nil,
+                X = 1700, Y = 1000 },
+            SelectButton = { Id = 9694, X = 1500, Y = 1000 },
+        } }
+    G.CreateTextBox({ Id = 9691, Text = "FamiliarShopScreen_Title" })
+    G.CreateTextBox({ Id = 9692, Text = "FamiliarShopScreen_Hint" })
+    G.CreateTextBox({ Id = 9693, Text = "Menu_Exit" })
+    G.CreateTextBox({ Id = 9694, Text = "FamiliarShop_Select" })
+    local upgrades = {
+        { Data = { Name = "LifeBond2", RarityLevel = 2 }, Purchased = read_only,
+            TraitData = { Old = { ExtractData = { Bonus = 20 } }, New = { ExtractData = { Bonus = 30 } } } },
+        { Data = { Name = "ClawBond3", RarityLevel = 3 }, Purchased = true, TraitData = { ExtractData = { Count = 10 } } },
+    }
+    for i, upgrade in ipairs(upgrades) do
+        screen.NumItems = i
+        local data = upgrade.Data
+        local tooltip = upgrade.Purchased and { ExtractData = { Bonus = 30, Count = 10 } } or upgrade.TraitData
+        tooltip.UpgradeName = data.Name
+        tooltip.AspectRarityText = G.TraitRarityData.AspectRarityText[data.RarityLevel]
+        local button = { Id = 9600 + i, Data = data, Index = i, Screen = screen, Purchased = upgrade.Purchased,
+            TraitData = tooltip, OnMouseOverFunctionName = "MouseOverFamiliarShopItem",
+            OnPressedFunctionName = not upgrade.Purchased and not read_only and "HandleFamiliarShopPurchase" or nil,
+            X = 500, Y = 100 * i }
+        screen.Components["PurchaseButton" .. i] = button
+        G.CreateTextBox({ Id = button.Id, Text = "FamiliarShopUpgrade", LuaKey = "TooltipData", LuaValue = tooltip })
+        G.CreateTextBox({ Id = button.Id, Text = upgrade.Purchased and data.Name or data.Name .. "_Upgrade",
+            UseDescription = true, Color = { 0, 0, 0, 0 }, LuaKey = "TooltipData", LuaValue = tooltip })
+    end
+    G.ActiveScreens.FamiliarShop = screen
+    G.ActiveScreenOrder[#G.ActiveScreenOrder + 1] = "FamiliarShop"
     return screen
 end
 
