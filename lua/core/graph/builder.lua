@@ -234,8 +234,10 @@ end
 -- shorter column). Each column is numbered on its own. Empty columns are
 -- skipped. key names this set of columns, keeping each column's place. A
 -- column with a label (a Message) is a context: the label is spoken when
--- focus enters the column, and is never a stop itself.
-function Builder:columns(key, columns)
+-- focus enters the column, and is never a stop itself. options.wrap: left
+-- from the first column goes to the last, right from the last to the first.
+function Builder:columns(key, columns, options)
+    local wrap = options and options.wrap
     local placed = {}
     for c, column in ipairs(columns) do
         if #column > 0 and not suppressed(self) then
@@ -268,6 +270,10 @@ function Builder:columns(key, columns)
                 node.edges.down = { to = nodes[r + 1].key }
             end
             local left, right = placed[c - 1], placed[c + 1]
+            if wrap and #placed > 1 then
+                left = left or placed[#placed]
+                right = right or placed[1]
+            end
             if left then
                 node.edges.left = { to = left[math.min(r, #left)].key, lane = left[1].lane }
             end

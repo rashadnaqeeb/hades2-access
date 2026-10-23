@@ -105,7 +105,8 @@ local function build(b)
         end
         columns[#columns + 1] = column
     end
-    b:columns("world", columns)
+    -- Wrapping, so the exits (the last column) are one Left away.
+    b:columns("world", columns, { wrap = true })
 end
 
 local function empty(gathered)

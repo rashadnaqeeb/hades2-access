@@ -5,7 +5,8 @@
 -- Each thing is { id, name, state }: id the object to stand beside, name
 -- and state Messages (state optional). The columns, in order:
 -- - interactables: whatever the player can use that no other column takes
---   (fountains, statues, the Crossroads' stations, flavor objects);
+--   (fountains, statues, the Crossroads' stations, flavor objects), led by
+--   what the room requires broken before its exits open (Ephyra's pylons);
 -- - rewards: loot, consumables and drops, gathering points, the challenge
 --   objects, the Fields' sealed cages, and urns that hold gold;
 -- - npcs: characters and shades, lore points, and one entry for the
@@ -252,6 +253,12 @@ local function door_name(door)
     if type(room) ~= "table" then
         return t("exit.door")
     end
+    -- A way back to a region's hub (Ephyra's N_Hub, which has no reward
+    -- and hides its preview) is named by the region: "City of Ephyra".
+    if type(room.Name) == "string" and room.Name:match("_Hub$") and type(room.RoomSetName) == "string"
+        and gametext.has("Biome" .. room.RoomSetName) then
+        return message.game("Biome" .. room.RoomSetName)
+    end
     if hidden_reward(door) then
         return t("reward.unknown")
     end
@@ -320,7 +327,7 @@ local COMBAT = { PoisonCure = true, CapturePointSwitch = true, RespawnEgg = true
 local STORY = { DreamBed01 = true, NightMirror01 = true, HadesSpear01 = true, FamilyRescue = true }
 local FLAVOR_FUNCTIONS = { UseLockedSystemObjectPresentation = true, SkellyStatueAdmire = true,
     UseZagreusStatue = true }
-local FLAVOR_PROMPTS = { UseChair = true }
+local FLAVOR_PROMPTS = { UseChair = true, UseZoomOutObject = true }
 
 local function interactable_rank(object)
     local name, fn = object.Name or "", object.OnUsedFunctionName
@@ -618,10 +625,21 @@ function things.gather()
         add("exits", entrances[1], t("exit.tent"), nil, 3)
     end
 
+    -- Units the room requires gone before its exits open, that are not
+    -- foes (Ephyra's Soul Pylons, RoomRequiredObject): struck, not used,
+    -- so listed whether or not they are useable, first among the
+    -- interactables.
+    local enemies = global("ActiveEnemies")
+    for id in pairs(required) do
+        local unit = type(enemies) == "table" and enemies[id]
+        if type(unit) == "table" and unit.DamageType ~= "Enemy" and not placed[id] then
+            add("interactables", id, name_of(unit), nil, 0)
+        end
+    end
+
     -- Units: characters (those with something new to say first), and Dora
     -- under both npcs and, where she has no spots, cosmetics.
     local doras = {}
-    local enemies = global("ActiveEnemies")
     for id, unit in pairs(type(enemies) == "table" and enemies or {}) do
         -- Skelly is an enemy to the game, as the training target, and a
         -- character to talk to.
@@ -674,6 +692,11 @@ function things.gather()
             elseif object.SpecialInteractFunctionName ~= nil and not NOT_NPCS[object.Name] then
                 -- A shade: saluted, and perhaps used too.
                 add("npcs", id, name_of(object), nil, 3)
+            elseif object.UseText == "UseExitDoorWhileLocked" then
+                -- A door the game holds shut (its room is not on offer; the
+                -- boss door and Ephyra's way out until the city is done):
+                -- an exit once it opens.
+                placed[id] = true
             else
                 local locked = object.UseText == "UseLockedSkellyStatue" and message.t("state.locked") or nil
                 add("interactables", id, name_of(object), locked, interactable_rank(object))

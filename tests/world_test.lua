@@ -127,7 +127,9 @@ test("columns go left to right in a fixed order, empty ones skipped, enemies and
     press(sim, "Right")
     eq(said(sim), "! Exits, Pom of Power, miniboss", "the locked door is left out")
     press(sim, "Right")
-    eq(said(sim), "! Exits, Pom of Power, miniboss", "exits are last")
+    eq(said(sim), "! Interactables, Fountain", "exits are last, and Right from them wraps to the first column")
+    press(sim, "Left")
+    eq(said(sim), "! Exits, Pom of Power, miniboss", "Left from the first column wraps to the exits")
 end)
 
 test("d-pad down opens the list, and then moves down in it", function()
@@ -546,19 +548,15 @@ test("a ship wheel shows mid-fight, but not while a required reward lies about",
     end
     press(sim, "M")
     sim.host.tick(0.016, 0)
-    for _ = 1, 4 do
-        press(sim, "Right")
-    end
+    press(sim, "Left")
     ok(not said(sim):find("Ashes", 1, true), "held while the reward is required: " .. said(sim))
     press(sim, "Escape")
     sim.host.tick(0.016, 0)
     required = false
     press(sim, "M")
     sim.host.tick(0.016, 0)
-    for _ = 1, 4 do
-        press(sim, "Right")
-    end
-    eq(said(sim), "! Exits, Ashes")
+    press(sim, "Left")
+    eq(said(sim), "! Exits, Ashes", "one Left away")
 end)
 
 test("an exit whose room holds what a prophecy asks for says so, as the game marks it", function()
@@ -581,6 +579,7 @@ end)
 
 -- Prompts, labels and floating text -------------------------------------------
 
+ui.TEXT.BiomeN = { "City of Ephyra" }
 ui.TEXT.UseFountain = { "Drink" }
 ui.TEXT.NPCUseTextTalkAndGift = { "Talk\n Gift" }
 ui.TEXT.UseLoot = { "Take" }
@@ -702,4 +701,42 @@ test("resources gained and Life restored are spoken too, from their own function
     local count = #sim.spoken
     G.PopOverheadText({ Amount = 5, Text = "HealingAmount", TargetId = 41 })
     eq(#sim.spoken, count, "nothing over the Swarmer")
+end)
+
+test("a door the game holds shut is left out; an overlook is named", function()
+    local sim = setup()
+    room(sim, function(G, place)
+        G.MapState.ActiveObstacles[33] = place(33, 0, 600, { Name = "EphyraExitDoor", UseText = "UseExitDoorWhileLocked" })
+        G.MapState.ActiveObstacles[34] = place(34, 0, 700, { Name = "EphyraZoomObject", UseText = "UseZoomOutObject",
+            OnUsedFunctionName = "EphyraZoomOut" })
+    end)
+    press(sim, "M")
+    sim.host.tick(0.016, 0)
+    eq(said(sim), "Interactables, Fountain, 1 of 2")
+    press(sim, "Down")
+    eq(said(sim), "! Overlook, 2 of 2", "last, with the flavor objects; the shut door is not listed")
+end)
+
+test("a unit the room requires broken, not a foe, leads the interactables", function()
+    local sim = setup()
+    room(sim, function(G, place)
+        G.ActiveEnemies[42] = place(42, 0, 900, { Name = "SoulPylon", DamageType = "Ally" })
+        G.MapState.RoomRequiredObjects = { [42] = G.ActiveEnemies[42] }
+    end)
+    sim.unusable[42] = true
+    press(sim, "M")
+    sim.host.tick(0.016, 0)
+    eq(said(sim), "Interactables, Pylon, 1 of 2")
+end)
+
+test("a door back to a region's hub is named by the region", function()
+    local sim = setup()
+    room(sim, function(G)
+        G.MapState.OfferedExitDoors[11].Room = { Name = "N_Hub", RoomSetName = "N", NoReward = true,
+            HideRewardPreview = true }
+    end)
+    press(sim, "M")
+    sim.host.tick(0.016, 0)
+    press(sim, "Left")
+    eq(said(sim), "! Exits, City of Ephyra")
 end)
