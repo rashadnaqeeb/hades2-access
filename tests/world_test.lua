@@ -588,6 +588,7 @@ ui.TEXT.FountainTimer = { "{$TempTextData.Left} Whiles" }
 ui.TEXT.OutOfMoney = { "Out of Gold!" }
 ui.TEXT.Ordered = { "{$MailboxStatus.BuyName} Ordered!" }
 ui.TEXT.BlockHit = { "Blocked!" }
+ui.TEXT.HealingAmount = { "+{$TempTextData.Amount}" }
 
 -- The game's prompt, label and floating text functions, as the game draws
 -- them, installed as the game does on a script run (a new generation).
@@ -606,6 +607,8 @@ local function world_text(sim)
         return next_id
     end
     G.InCombatTextArgs = function() end
+    G.FlyTextToUI = function() end
+    G.PopOverheadText = function() end
     G.CheckCooldownNoTrigger = function(name)
         return name ~= "BlockedByCooldown"
     end
@@ -677,4 +680,18 @@ test("floating text is spoken with its data, unless over an enemy or still cooli
     eq(#sim.spoken, count, "nothing over the Swarmer, nothing still cooling")
     G.InCombatTextArgs({ TargetId = 40, Text = "BlockHit" })
     eq(said(sim), "Blocked!", "over an NPC it is spoken")
+end)
+
+test("resources gained and Life restored are spoken too, from their own functions", function()
+    local sim = setup()
+    room(sim)
+    world_text(sim)
+    local G = sim.G
+    G.FlyTextToUI(nil, { Amount = 2, Text = "HealingAmount" })
+    eq(said(sim), "+2")
+    G.PopOverheadText({ Amount = 30, Text = "HealingAmount", TargetId = 40 })
+    eq(said(sim), "+30")
+    local count = #sim.spoken
+    G.PopOverheadText({ Amount = 5, Text = "HealingAmount", TargetId = 41 })
+    eq(#sim.spoken, count, "nothing over the Swarmer")
 end)
