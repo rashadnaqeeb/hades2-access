@@ -589,6 +589,9 @@ ui.TEXT.OutOfMoney = { "Out of Gold!" }
 ui.TEXT.Ordered = { "{$MailboxStatus.BuyName} Ordered!" }
 ui.TEXT.BlockHit = { "Blocked!" }
 ui.TEXT.HealingAmount = { "+{$TempTextData.Amount}" }
+ui.TEXT.UI_Mystery_Plus = { "+???" }
+ui.TEXT.Health = { "{!Icons.Health} Life" }
+ui.TEXT.Mana = { "{!Icons.Mana} Magick" }
 
 -- The game's prompt, label and floating text functions, as the game draws
 -- them, installed as the game does on a script run (a new generation).
@@ -687,10 +690,15 @@ test("resources gained and Life restored are spoken too, from their own function
     room(sim)
     world_text(sim)
     local G = sim.G
-    G.FlyTextToUI(nil, { Amount = 2, Text = "HealingAmount" })
-    eq(said(sim), "+2")
+    G.FlyTextToUI(nil, { Amount = 2, Text = "OutOfMoney" })
+    eq(said(sim), "Out of Gold!")
     G.PopOverheadText({ Amount = 30, Text = "HealingAmount", TargetId = 40 })
-    eq(said(sim), "+30")
+    eq(said(sim), "+30 Life", "the game tells Life from Magick by colour alone")
+    G.Color = { RoyalBlue = { 0, 0, 1, 1 }, UpgradeGreen = { 0, 1, 0, 1 } }
+    G.PopOverheadText({ Amount = 20, Text = "HealingAmount", Color = G.Color.RoyalBlue })
+    eq(said(sim), "+20 Magick")
+    G.PopOverheadText({ Text = "UI_Mystery_Plus", Color = G.Color.UpgradeGreen })
+    eq(said(sim), "Life restored", "an amount hidden as +??? has no words of its own")
     local count = #sim.spoken
     G.PopOverheadText({ Amount = 5, Text = "HealingAmount", TargetId = 41 })
     eq(#sim.spoken, count, "nothing over the Swarmer")

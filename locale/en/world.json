@@ -51,5 +51,6 @@
   "name.CrossroadsSunMoonSculpture01": "Sun and moon sculpture",
   "name.HotSpringsInteract": "Hot springs",
   "name.CrossroadsFountainWall01": "Fountain of the Dead",
-  "name.GhostInspectPoint": "Shades"
+  "name.GhostInspectPoint": "Shades",
+  "floating.restored": "{name} restored"
 }

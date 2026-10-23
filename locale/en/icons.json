@@ -1,6 +1,7 @@
 {
   "RightArrow": "to",
   "Health": "game:Health",
+  "RelationshipHeartIcon": "heart",
   "HealthUp": "game:HealthUp",
   "HealthRestore": "game:HealthRestore",
   "HealthDown": "game:HealthUp",

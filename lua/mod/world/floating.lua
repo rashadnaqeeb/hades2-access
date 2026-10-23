@@ -10,9 +10,9 @@
 --   the hero to the resources display ("+2 Nightmare", the resource named
 --   by its picture), and Heracles's bounties. Data TempTextData, the
 --   arguments; from StartId, else the hero.
--- - PopOverheadText (EventPresentation.lua): a resource spent, Life
---   restored, a heart from a gift. Data TempTextData, the arguments; over
---   TargetId, else the hero.
+-- - PopOverheadText (EventPresentation.lua): a resource spent, Life or
+--   Magick restored, a heart from a gift. Data TempTextData, the
+--   arguments; over TargetId, else the hero.
 -- Each is spoken as it is asked for, without interrupting, unless the game
 -- would not show it: a text with a Cooldown still cooling
 -- (CheckCooldownNoTrigger, which leaves the cooldown for the game to
@@ -52,14 +52,15 @@ local function hero()
 end
 
 -- Speaks a floating text: its id, the namespaces it is filled from, whether
--- it is the entry's description, and the thing it floats over.
-local function say(text_id, data, description, target)
+-- it is the entry's description, the thing it floats over, and the game
+-- entry naming what its amount is of, when the text does not say.
+local function say(text_id, data, description, target, unit)
     if type(text_id) ~= "string" or type(target) ~= "number" or target <= 0 or over_enemy(target) then
         return
     end
     local text = message.game(text_id, { description = description, data = data, literal = true })
     if text:resolve() ~= "" then
-        speech.say(text)
+        speech.say(message.join("words", text, unit and message.game(unit) or nil))
     end
 end
 
@@ -74,11 +75,31 @@ local function in_combat_text(args)
     say(args.Text, data, args.UseDescription == true, args.TargetHero and hero() or args.TargetId)
 end
 
+-- Texts that say only an amount, the game showing what by colour alone,
+-- and the game entry naming it: Life restored (green) and Magick (blue,
+-- Color.RoyalBlue) share HealingAmount.
+local function unit_of(args)
+    if args.Text == "HealingAmount" then
+        local colors = global("Color")
+        local magick = type(colors) == "table" and colors.RoyalBlue ~= nil and args.Color == colors.RoyalBlue
+        return magick and "Mana" or "Health"
+    end
+    return nil
+end
+
 local function overhead(args, target_field)
     if type(args) ~= "table" then
         return
     end
-    say(args.Text, { TempTextData = args }, false, args[target_field] or hero())
+    -- Life restored while Life is hidden: "+???", no words to speak.
+    if args.Text == "UI_Mystery_Plus" then
+        local target = args[target_field] or hero()
+        if type(target) == "number" and not over_enemy(target) then
+            speech.say(message.localized("world", "floating.restored", { name = message.game("Health") }))
+        end
+        return
+    end
+    say(args.Text, { TempTextData = args }, false, args[target_field] or hero(), unit_of(args))
 end
 
 function floating.load(host)
