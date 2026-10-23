@@ -20,6 +20,11 @@
 -- readout, so they are heard apart from it; moving on before then cancels
 -- them.
 --
+-- A control that vanishes as it is pressed (a ware bought) was most often
+-- pressed to close its screen, which goes a frame or two later. So the
+-- landing that follows waits that long, and is never spoken if the screen
+-- goes first; one that stays open says where focus went.
+--
 -- Between frames it keeps only keys (the focused control's and the path of
 -- levels it was announced under), never a node: nodes belong to one render.
 
@@ -31,6 +36,11 @@ local message = require("core.message")
 local navigator = {}
 
 local IDLE_RENDER_FRAMES = 6
+
+-- Frames after a press in which its control vanishing holds the landing
+-- that follows, and how many frames that landing waits.
+local PRESS_VANISH = 2
+local VANISH_WAIT = 2
 
 local Nav = {}
 Nav.__index = Nav
@@ -55,6 +65,7 @@ function navigator.new(hooks)
         live_key = nil,
         live_values = {},
         tooltip = nil, -- { key, at } of tooltips waiting to be spoken
+        pressed = nil, -- { key, at, wait } of the control pressed last (frames)
     }, Nav)
 end
 
@@ -74,6 +85,7 @@ end
 
 local function forget_spoken(self)
     self.tooltip = nil
+    self.pressed = nil
     self.spoken = nil
     self.spoken_path = nil
     self.live_key = nil
@@ -185,6 +197,29 @@ local function speak_tooltip(self)
     end
 end
 
+-- Whether to hold back a landing because the control pressed just before
+-- vanished (called when focus is about to move off it).
+local function holding_after_press(self)
+    local pressed = self.pressed
+    if not pressed or pressed.key ~= self.spoken or self.graph.current.nodes[pressed.key] then
+        return false
+    end
+    pressed.wait = pressed.wait or self.frame + VANISH_WAIT
+    if self.frame < pressed.wait then
+        return true
+    end
+    self.pressed = nil
+    return false
+end
+
+-- Forgets the press once its control has had its frames to vanish.
+local function expire_press(self)
+    local pressed = self.pressed
+    if pressed and not pressed.wait and self.frame - pressed.at > PRESS_VANISH then
+        self.pressed = nil
+    end
+end
+
 -- The per-frame pull. frame: a frame counter.
 function Nav:tick(frame)
     self.frame = frame
@@ -193,7 +228,9 @@ function Nav:tick(frame)
         return
     end
     speak_tooltip(self)
-    if graph.state.cur ~= nil and self.last_render and frame - self.last_render < IDLE_RENDER_FRAMES then
+    -- Just after a press, every frame is rebuilt, to see its control vanish.
+    if graph.state.cur ~= nil and self.last_render and frame - self.last_render < IDLE_RENDER_FRAMES
+        and not self.pressed then
         local cached = graph:node()
         if cached then
             watch_live(self, cached)
@@ -202,15 +239,21 @@ function Nav:tick(frame)
     end
     self.last_render = frame
     if not graph:rerender() then
+        self.pressed = nil
         return
     end
     local node = graph:node()
     if not node then
+        self.pressed = nil
         return
     end
     if self.spoken ~= node.key then
+        if holding_after_press(self) then
+            return
+        end
         landed(self, node, self.spoken_path, nil, false)
     end
+    expire_press(self)
     watch_live(self, node)
 end
 
@@ -306,6 +349,7 @@ function Nav:invoke(name)
         return
     end
     if name == "activate" then
+        self.pressed = { key = node.key, at = self.frame }
         speak_state(self, node)
     end
 end

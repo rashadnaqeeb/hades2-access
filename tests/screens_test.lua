@@ -252,3 +252,51 @@ test("the fallback leaves out a screen's Exit, but keeps a choice bound to Cance
     press(sim, "Down")
     eq(sim.spoken[#sim.spoken], "! Escape DECLINE, button, 2 of 2", "Exit is left out")
 end)
+
+-- A screen of two buttons; pressing the first takes it away, as a shop
+-- takes away a ware bought.
+local function vanishing(sim)
+    local G = sim.G
+    G.Take = function(screen)
+        screen.Components.First = nil
+    end
+    G.ActiveScreens.UnadaptedScreen = {
+        Name = "UnadaptedScreen",
+        KeepOpen = true,
+        Components = {
+            First = { Id = 60, OnPressedFunctionName = "Take", X = 10, Y = 100 },
+            Second = { Id = 61, OnPressedFunctionName = "Take", X = 20, Y = 100 },
+        },
+    }
+    G.ActiveScreenOrder[1] = "UnadaptedScreen"
+    G.CreateTextBox({ Id = 60, Text = "Boon_Rare" })
+    G.CreateTextBox({ Id = 61, Text = "Boon_Common" })
+    sim.host.tick(0.016, 0)
+end
+
+test("a button pressed away as its screen closes is followed by nothing", function()
+    local sim = setup()
+    vanishing(sim)
+    press(sim, "Return")
+    local count = #sim.spoken
+    sim.host.tick(0.016, 0)
+    sim.G.ActiveScreens.UnadaptedScreen = nil
+    sim.G.ActiveScreenOrder[1] = nil
+    for _ = 1, 5 do
+        sim.host.tick(0.016, 0)
+    end
+    eq(#sim.spoken, count)
+end)
+
+test("a button pressed away on a screen that stays says where focus went, two frames on", function()
+    local sim = setup()
+    vanishing(sim)
+    press(sim, "Return")
+    local count = #sim.spoken
+    sim.host.tick(0.016, 0)
+    eq(#sim.spoken, count, "held")
+    for _ = 1, 3 do
+        sim.host.tick(0.016, 0)
+    end
+    eq(sim.spoken[#sim.spoken], "Common, button")
+end)

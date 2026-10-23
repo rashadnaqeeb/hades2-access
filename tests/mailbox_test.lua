@@ -34,10 +34,17 @@ test("below the orders, the Obol Points held; Exit is left out", function()
     eq(said(sim), "! 3 Obol Points")
 end)
 
-test("Enter orders", function()
+test("Enter orders, says so, and nothing else is read as the screen closes", function()
     local sim = setup()
     ui.open_mailbox(sim)
     sim.host.tick(0.016, 0)
+    press(sim, "Down")
     press(sim, "Return")
-    eq(sim.G.GameState.MailboxStatus[1].BuyName, "MetaCardPointsCommon")
+    eq(sim.G.GameState.MailboxStatus[1].BuyName, "MemPointsCommon")
+    eq(said(sim), "! ordered")
+    local count = #sim.spoken
+    for _ = 1, 20 do
+        sim.host.tick(0.016, 0)
+    end
+    eq(#sim.spoken, count, "the order stays focused, its price not read again as now too dear")
 end)

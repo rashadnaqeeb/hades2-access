@@ -553,3 +553,9 @@ Enemies are not listed. Things the player can salute but not use are listed wher
 ### 2026-10-23: Exit left out everywhere
 
 - Decision (player): a screen's Exit button is left out of every screen the mod reads, as the Choose hint is: the game binds it to Cancel, so Escape, Backspace or B already does what it does. fallback.buttons, which every adapter uses for a screen's plain buttons, leaves out a button bound to Cancel (ControlHotkeys) whose text says it closes (Menu_Exit, Menu_Close, Menu_CloseSubmenu: 28 of the game's 30 Cancel-bound buttons). Nemesis's Decline and the end of a run's Continue are bound to Cancel too, but are choices, and stay. A screen whose only button was Exit still says its title. The C++ menus (pause, settings) are the game's own and unchanged.
+
+### 2026-10-23: nothing read after a press closes the screen
+
+- Bug (player): ordering at the mailbox read another order after the screen had gone. HandleMailboxPurchase marks the order SoldOut and fades it, waits 0.3 seconds, then closes; the mod dropped the order from the list at once, so focus moved to the nearest order left and spoke it, non-interrupting, after "-4 Obol Points".
+- The mailbox now keeps an ordered item in the list, saying "ordered" (spoken as the press's feedback), so focus stays put while the screen closes.
+- Generally, the navigator holds the landing that follows a pressed control vanishing within 2 frames of the press, for 2 frames (decision, player: half a second was too long), rebuilding every frame meanwhile; if the screen closes in that time nothing is said, else the new place is spoken. A screen that waits longer before closing needs its pressed item kept, as the mailbox does.

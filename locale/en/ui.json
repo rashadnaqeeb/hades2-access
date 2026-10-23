@@ -80,5 +80,6 @@
   "history.field": "{name}: {value}",
   "history.rank": "rank {n}",
   "stats.sorted_by": "sorted by {name}",
-  "stats.record": "record"
+  "stats.record": "record",
+  "state.ordered": "ordered"
 }

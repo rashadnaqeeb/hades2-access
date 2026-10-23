@@ -11,8 +11,10 @@
 -- WorldUpgradesViewed["Mailbox_<name>"]), when it arrives (the button's
 -- MailboxScreen_DeliveryTime: "delivered in 20 Whiles"), and its silent
 -- tooltips (a Forget-Me-Not needing it). Pressing one orders it
--- (HandleMailboxPurchase) and closes the screen; the mailbox's countdown
--- is then its label (mod.world.prompts).
+-- (HandleMailboxPurchase): the game marks it SoldOut, fades it, and closes
+-- the screen 0.3 seconds later. It stays in the list, saying "ordered",
+-- so focus stays on it while the screen closes; the mailbox's countdown is
+-- then its label (mod.world.prompts).
 --
 -- The title is the screen's ("Gold Rewards"). Below the orders, the Obol
 -- Points held (BasicResourceButton, as a line with no "n of m"), then
@@ -59,6 +61,12 @@ local function order_item(name, key)
     if type(data) ~= "table" then
         return nil
     end
+    if data.SoldOut then
+        local item = market.buying({ lines = {}, notes = {} }, data)
+        item.disabled = nil
+        item.state = message.t("state.ordered")
+        return item
+    end
     local item = market.buying({ lines = {}, notes = {} }, data)
     item.state = function()
         return message.join("list", market.held(data.BuyName),
@@ -84,10 +92,14 @@ function adapter.build(screen, b, name)
     for index = 1, type(screen.NumItems) == "number" and screen.NumItems or 0 do
         local key = "PurchaseButton" .. index
         local button = (screen.Components or {})[key]
-        if type(button) == "table" and type(button.Data) == "table" and not button.Data.SoldOut then
+        if type(button) == "table" and type(button.Data) == "table" then
             local fields = game.bind(name, key, { land_group = "orders" })
             fields.land = function()
                 market.land(name, key)
+            end
+            fields.feedback = function()
+                local live = game.component(name, key)
+                return live and type(live.Data) == "table" and live.Data.SoldOut and message.t("state.ordered") or nil
             end
             b:add(key, info.control(function()
                 return order_item(name, key)

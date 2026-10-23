@@ -1171,6 +1171,8 @@ function ui.mailbox_functions(sim)
         G.GameState.WorldUpgradesViewed[button.WorldUpgradeName] = true
     end
     G.HandleMailboxPurchase = function(_, button)
+        button.Data.SoldOut = true
+        G.GameState.Resources.CharonPoints = G.GameState.Resources.CharonPoints - button.Data.Cost.CharonPoints
         G.GameState.MailboxStatus = { [1] = button.Data }
     end
 end
