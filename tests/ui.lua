@@ -201,6 +201,12 @@ ui.TEXT = {
     WeaponUpgradeScreen_ClearTimeRecord_Surface = { "{!Icons.SurfaceIcon} Swiftest Victory:" },
     WeaponUpgradeScreen_ShrinePointRecord_Surface = { "{!Icons.SurfaceIcon} Highest {!Icons.ShrinePoint}Fear:" },
     Menu_Sort = { "{I} SORT" },
+    WeaponDagger_Aspects = { "Lim and Oros", "The Sister Blades" },
+    AspectB = { "Aspect of B", "Parries." },
+    TraitLevel_AspectLvl1 = { "" },
+    WeaponUpgradeScreen_Kills = { "Foes Vanquished:" },
+    WeaponUpgradeScreen_Clears = { "Nights Prevailed:" },
+    Menu_ChangeAspect = { "{SL} CHOOSE" },
     AnyElement = { "Have 8{!Icons.EarthNoTooltip} or 8{!Icons.AllElementsBoonHack}" },
 }
 
@@ -954,6 +960,63 @@ function ui.open_weapon_shop(sim)
     G.CreateTextBox({ Id = screen.Components.ScrollRight.Id, Text = "Menu_NextCategory" })
     G.ActiveScreens.WeaponShop = screen
     G.ActiveScreenOrder[#G.ActiveScreenOrder + 1] = "WeaponShop"
+    return screen
+end
+
+-- A weapon's aspects, as OpenWeaponUpgradeScreen draws them: Aspect of A
+-- (equipped, rank V, with a stat line and flavor) and Aspect of B (rank I,
+-- which the game leaves blank); records for kills, clears and the
+-- Underworld's best time, the rest never set.
+function ui.open_aspects(sim)
+    local G = sim.G
+    G.GameState = G.GameState or {}
+    G.GameState.LastWeaponUpgradeName = { WeaponDagger = "AspectA" }
+    G.HandleWeaponUpgradeSelection = function(_, button)
+        G.GameState.LastWeaponUpgradeName[button.WeaponName] = button.TraitData.Name
+    end
+    G.MouseOverWeaponUpgrade = function() end
+    local screen = { Name = "WeaponUpgradeScreen", KeepOpen = true, Components = {} }
+    local next_id = 7500
+    local function part(key, fields)
+        next_id = next_id + 1
+        local component = fields or {}
+        component.Id = next_id
+        screen.Components[key] = component
+        return component
+    end
+    G.CreateTextBox({ Id = part("TitleText").Id, Text = "WeaponDagger_Aspects" })
+    G.CreateTextBox({ Id = part("TitleFlavorText").Id, Text = "WeaponDagger_Aspects", UseDescription = true })
+    local aspects = {
+        { Name = "AspectA", Rarity = "TraitLevel_AspectLvl5", StatLines = { "SpeedStat" }, FlavorText = "AspectFlavor" },
+        { Name = "AspectB", Rarity = "TraitLevel_AspectLvl1" },
+    }
+    for i, data in ipairs(aspects) do
+        local button = part("PurchaseButton" .. i, { WeaponName = "WeaponDagger", TraitData = data, Screen = screen,
+            OnPressedFunctionName = "HandleWeaponUpgradeSelection", OnMouseOverFunctionName = "MouseOverWeaponUpgrade",
+            X = 970, Y = 185 + 230 * (i - 1) })
+        G.CreateTextBox({ Id = button.Id, Text = data.Name, UseDescription = true, Color = { 0, 0, 0, 0 },
+            LuaKey = "TooltipData", LuaValue = data })
+        G.CreateTextBox({ Id = part("InfoBoxName" .. i).Id, Text = data.Name, LuaKey = "TooltipData", LuaValue = data })
+        G.CreateTextBox({ Id = part("InfoBoxRarity" .. i).Id, Text = data.Rarity })
+        G.CreateTextBox({ Id = part("InfoBoxDescription" .. i).Id, Text = data.Name, UseDescription = true,
+            LuaKey = "TooltipData", LuaValue = data })
+        local stat = data.StatLines and data.StatLines[1]
+        G.CreateTextBox({ Id = part("InfoBoxStatLineLeft" .. i).Id, Text = stat or " " })
+        G.CreateTextBox({ Id = part("InfoBoxStatLineRight" .. i).Id, Text = stat or " ", UseDescription = true })
+        G.CreateTextBox({ Id = part("InfoBoxFlavor" .. i).Id, Text = data.FlavorText or " " })
+    end
+    local records = { Kills = { "WeaponUpgradeScreen_Kills", 6073 }, Clears = { "WeaponUpgradeScreen_Clears", 10 },
+        UnderworldClearTimeRecord = { "WeaponUpgradeScreen_ClearTimeRecord_Underworld", "23:51.15" },
+        SurfaceClearTimeRecord = { "WeaponUpgradeScreen_ClearTimeRecord_Surface" } }
+    for key, record in pairs(records) do
+        G.CreateTextBox({ Id = part(key .. "Label").Id, Text = record[1] })
+        G.CreateTextBox({ Id = part(key .. "Value").Id, Text = record[2] })
+    end
+    G.CreateTextBox({ Id = part("SelectButton", { X = 1500, Y = 1000 }).Id, Text = "Menu_ChangeAspect" })
+    G.CreateTextBox({ Id = part("CloseButton", { OnPressedFunctionName = "CloseWeaponUpgradeScreen", X = 1700,
+        Y = 1000 }).Id, Text = "Menu_Exit" })
+    G.ActiveScreens.WeaponUpgradeScreen = screen
+    G.ActiveScreenOrder[#G.ActiveScreenOrder + 1] = "WeaponUpgradeScreen"
     return screen
 end
 

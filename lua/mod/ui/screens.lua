@@ -87,7 +87,7 @@ local speech = require("mod.speech")
 -- The adapters, by file in mod/ui/screens.
 local ADAPTERS = { "upgrade_choice", "boon_info", "dialog", "trait_tray", "spell_screen", "talent_screen",
     "keepsake_rack", "meta_upgrade_cards", "meta_upgrade_upgrades",
-    "weapon_shop", "shrine", "cosmetics_shop",
+    "weapon_shop", "weapon_upgrade", "shrine", "cosmetics_shop",
     "bounty_board", "ghost_admin", "quest_log", "codex", "inventory", "market", "music_player", "run_history", "game_stats" }
 
 local NOT_READY_WARNING = 3

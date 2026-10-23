@@ -245,21 +245,27 @@ function textboxes.boxes(id)
 end
 
 -- The text a component shows, as its last box, or nil when it is faded,
--- silent or blank (info panels blank an unused slot with " ").
+-- silent or blank (info panels blank an unused slot with " "). A number is
+-- text too (a count, drawn as written).
 function textboxes.shown(id)
     local boxes = textboxes.boxes(id)
     local box = boxes[#boxes]
-    if box and not box.faded and not box.hidden and type(box.text) == "string" and box.text:find("[^ ]") then
+    if box and not box.faded and not box.hidden
+        and (type(box.text) == "number" or type(box.text) == "string" and box.text:find("[^ ]")) then
         return box
     end
     return nil
 end
 
 -- A box's text as a Message. A box given RawText (written-out text, such as
--- a dialogue line with no text entry) and no text id reads as written.
+-- a dialogue line with no text entry) and no text id reads as written, as
+-- does a number.
 function textboxes.message(box)
     if box.text == nil and box.raw ~= nil then
         return message.raw(box.raw)
+    end
+    if type(box.text) == "number" then
+        return message.raw(tostring(box.text))
     end
     local data = nil
     if box.value ~= nil then
