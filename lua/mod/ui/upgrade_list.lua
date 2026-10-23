@@ -1,5 +1,6 @@
 -- The lists of the Crossroads' world upgrades: the cauldron's incantations
--- (GhostAdmin) and Dora's cosmetics (CosmeticsShop), drawn the same way.
+-- (GhostAdmin), Dora's cosmetics (CosmeticsShop), the Music Maker's songs
+-- and the familiars' costumes, drawn the same way.
 --
 -- The items are screen.AvailableItems (for sale) then screen.PurchasedItems,
 -- each a WorldUpgradeData entry; the game makes buttons only for the page
@@ -24,9 +25,16 @@ local function global(name)
     return rawget(_G, name)
 end
 
--- Every item in the game's order: { data, index, purchased }.
-local function items(screen)
+-- Every item in the game's order: { data, index, purchased }. entries:
+-- the list option of that name, or nil.
+local function items(screen, entries)
     local list = {}
+    if entries then
+        for _, data in ipairs(entries(screen)) do
+            list[#list + 1] = { data = data, index = #list + 1 }
+        end
+        return list
+    end
     for _, data in ipairs(type(screen.AvailableItems) == "table" and screen.AvailableItems or {}) do
         list[#list + 1] = { data = data, index = #list + 1 }
     end
@@ -36,8 +44,8 @@ local function items(screen)
     return list
 end
 
-local function find(screen, item_name)
-    for _, entry in ipairs(items(screen)) do
+local function find(screen, item_name, entries)
+    for _, entry in ipairs(items(screen, entries)) do
         if entry.data.Name == item_name then
             return entry
         end
@@ -60,11 +68,15 @@ local function button_of(screen, item_name)
 end
 
 -- A list for one screen. options:
---   update   the game function showing the page at ScrollOffset
+--   update   the game function showing the page at ScrollOffset (nil
+--            for a screen showing every item at once)
 --   per_page the page size when the screen has none
 --   bought   function(item name) -> what a bought item's state is
 --   owned    function(data) -> whether an item of AvailableItems is bought,
 --            for a screen listing both there (the music player) (optional)
+--   entries  function(screen) -> the items' data in order, for a screen
+--            with neither list (familiar costumes); each is bought by
+--            `owned` (optional)
 --   new      function(item name) -> whether to say "new" (optional)
 --   pressed  function(item name), before an item is pressed (optional)
 function upgrade_list.new(options)
@@ -72,7 +84,7 @@ function upgrade_list.new(options)
 
     local function item_of(name, item_name)
         local screen = game.screen(name)
-        local entry = screen and find(screen, item_name)
+        local entry = screen and find(screen, item_name, options.entries)
         if not entry then
             return nil
         end
@@ -110,13 +122,13 @@ function upgrade_list.new(options)
     -- Shows the item's page if it is not shown, and returns its button.
     local function show(name, item_name)
         local screen = game.screen(name)
-        local entry = screen and find(screen, item_name)
+        local entry = screen and find(screen, item_name, options.entries)
         if not entry then
             return nil
         end
         local per_page = type(screen.ItemsPerPage) == "number" and screen.ItemsPerPage or options.per_page
         local update = global(options.update)
-        if not button_of(screen, item_name) and update then
+        if not button_of(screen, item_name) and update and per_page then
             screen.ScrollOffset = math.floor((entry.index - 1) / per_page) * per_page
             update(screen)
         end
@@ -151,7 +163,7 @@ function upgrade_list.new(options)
     -- `start`, if listed.
     function list.add(screen, b, name, start)
         local start_key = nil
-        for _, entry in ipairs(items(screen)) do
+        for _, entry in ipairs(items(screen, options.entries)) do
             local key = "upgrade:" .. entry.data.Name
             b:add(key, control(name, entry.data.Name))
             if entry.data.Name == start then

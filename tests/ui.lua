@@ -207,6 +207,12 @@ ui.TEXT = {
     WeaponUpgradeScreen_Kills = { "Foes Vanquished:" },
     WeaponUpgradeScreen_Clears = { "Nights Prevailed:" },
     Menu_ChangeAspect = { "{SL} CHOOSE" },
+    FrogFamiliar = { "Frinos" },
+    CostumeA = { "Familiar", "Standard appearance." },
+    CostumeB = { "Daemonic", "Monstrous appearance." },
+    CostumeC = { "Cherubic", "Lovable appearance." },
+    CostumeD = { "Draconic", "Scaly appearance." },
+    Menu_Pin = { "{IP} PIN" },
     AnyElement = { "Have 8{!Icons.EarthNoTooltip} or 8{!Icons.AllElementsBoonHack}" },
 }
 
@@ -290,6 +296,7 @@ function ui.setup()
     ui.inventory_functions(sim)
     ui.market_functions(sim)
     ui.music_player_functions(sim)
+    ui.costume_functions(sim)
     ui.run_history_functions(sim)
     G.Keywords = { Echo = "Echo" }
     G.ActiveScreens = {}
@@ -1017,6 +1024,70 @@ function ui.open_aspects(sim)
         Y = 1000 }).Id, Text = "Menu_Exit" })
     G.ActiveScreens.WeaponUpgradeScreen = screen
     G.ActiveScreenOrder[#G.ActiveScreenOrder + 1] = "WeaponUpgradeScreen"
+    return screen
+end
+
+-- The familiar costume screen's functions: hovering marks a costume viewed,
+-- switching wears a bought one.
+function ui.costume_functions(sim)
+    local G = sim.G
+    G.MouseOverFamiliarCostumeItem = function(button)
+        G.GameState.WorldUpgradesViewed[button.Data.Name] = true
+    end
+    G.HandleFamiliarCostumeShopReAdd = function(screen, button)
+        G.GameState.FamiliarCostumes[screen.OpenedFrom.Name] = button.Data.Name
+    end
+end
+
+-- Frinos's forms, as FamiliarCostumeShopUpdateVisibility draws them: A
+-- bought and not worn, B worn, C for sale and unviewed, D too dear.
+function ui.open_costumes(sim)
+    local G = sim.G
+    G.GameState.Resources = { CosmeticsPoints = 1000 }
+    G.GameState.WorldUpgrades = { CostumeA = true, CostumeB = true }
+    G.GameState.WorldUpgradesViewed = { CostumeD = true }
+    G.GameState.FamiliarCostumes = { FrogFamiliar = "CostumeB" }
+    G.HasResources = function(costs)
+        for resource, amount in pairs(costs) do
+            if (G.GameState.Resources[resource] or 0) < amount then
+                return false
+            end
+        end
+        return true
+    end
+    G.WorldUpgradeData = {
+        CostumeA = { Name = "CostumeA", Cost = { CosmeticsPoints = 50 } },
+        CostumeB = { Name = "CostumeB", Cost = { CosmeticsPoints = 900 } },
+        CostumeC = { Name = "CostumeC", Cost = { CosmeticsPoints = 400 } },
+        CostumeD = { Name = "CostumeD", Cost = { CosmeticsPoints = 3400 } },
+    }
+    local screen = { Name = "FamiliarCostumeShop", KeepOpen = true, ItemsPerPage = 5, ButtonIds = {},
+        OpenedFrom = { Name = "FrogFamiliar" },
+        ItemCategories = { FrogFamiliar = { "CostumeA", "CostumeB", "CostumeC", "CostumeD" } },
+        Components = {
+            CloseButton = { Id = 9591, OnPressedFunctionName = "CloseFamiliarCostumeScreen", X = 1700, Y = 1000 },
+            PinButton = { Id = 9592, OnPressedFunctionName = "GhostAdminPinItem", X = 1500, Y = 1000 },
+        } }
+    G.CreateTextBox({ Id = 9591, Text = "Menu_Exit" })
+    G.CreateTextBox({ Id = 9592, Text = "Menu_Pin" })
+    for i, costume in ipairs(screen.ItemCategories.FrogFamiliar) do
+        local purchased = G.GameState.WorldUpgrades[costume]
+        local pressed = nil
+        if not purchased then
+            pressed = "HandleFamiliarCostumeShopPurchase"
+        elseif G.GameState.FamiliarCostumes.FrogFamiliar ~= costume then
+            pressed = "HandleFamiliarCostumeShopReAdd"
+        end
+        local button = { Id = 9500 + i, Data = G.WorldUpgradeData[costume], Purchased = purchased, Screen = screen,
+            OnPressedFunctionName = pressed, OnMouseOverFunctionName = "MouseOverFamiliarCostumeItem",
+            X = 515, Y = 120 + 110 * i }
+        screen.Components[costume .. "Button"] = button
+        screen.ButtonIds[#screen.ButtonIds + 1] = button.Id
+        G.CreateTextBox({ Id = button.Id, Text = costume })
+        G.CreateTextBox({ Id = button.Id, Text = costume, UseDescription = true, Color = { 0, 0, 0, 0 } })
+    end
+    G.ActiveScreens.FamiliarCostumeShop = screen
+    G.ActiveScreenOrder[#G.ActiveScreenOrder + 1] = "FamiliarCostumeShop"
     return screen
 end
 
