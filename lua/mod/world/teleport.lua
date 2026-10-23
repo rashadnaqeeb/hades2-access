@@ -58,9 +58,14 @@ local native = require("mod.native")
 
 local teleport = {}
 
-local MAX_TRIES = 8
--- Free spots gathered at most, for the pathfinder to choose among.
-local MAX_SPOTS = 16
+-- Stands tried for a thing to become the use target. Most things become it
+-- at the first; a door whose use point lies far before its centre (an
+-- Ephyra side room's: only from 180 to 220 units straight out) needs the
+-- far rings, past the stands nearer it on every side.
+local MAX_TRIES = 32
+-- Free spots gathered at most, for the pathfinder to choose among: enough
+-- to reach the far rings past the near ones.
+local MAX_SPOTS = 96
 -- How near the pathfinder's last point must come to a spot. Any spot is
 -- within 40 units of a lattice point; the rest lets the walk end at a
 -- point further out when the nearest are too tight for her.

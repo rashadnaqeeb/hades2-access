@@ -241,6 +241,16 @@ local function hidden_reward(door)
     return ok and hidden == true
 end
 
+-- The region a hub room belongs to, by the game's name for it ("N_Hub":
+-- BiomeN, "City of Ephyra"), or nil for a room that is no hub.
+local function region_of_hub(room_name)
+    local region = type(room_name) == "string" and room_name:match("^(.-)_Hub$")
+    if region and gametext.has("Biome" .. region) then
+        return message.game("Biome" .. region)
+    end
+    return nil
+end
+
 local function door_name(door)
     if door.Name == "SecretDoor" then
         return game_name("HealthGate")
@@ -253,11 +263,25 @@ local function door_name(door)
     if type(room) ~= "table" then
         return t("exit.door")
     end
-    -- A way back to a region's hub (Ephyra's N_Hub, which has no reward
-    -- and hides its preview) is named by the region: "City of Ephyra".
-    if type(room.Name) == "string" and room.Name:match("_Hub$") and type(room.RoomSetName) == "string"
-        and gametext.has("Biome" .. room.RoomSetName) then
-        return message.game("Biome" .. room.RoomSetName)
+    -- A way back to a region's hub (Ephyra's N_Hub, which has no reward and
+    -- hides its preview) is named by the region: "City of Ephyra". Ephyra's
+    -- return doors keep a placeholder room; ReturnToPreviousRoomName is
+    -- where they go.
+    local hub = region_of_hub(door.ReturnToPreviousRoomName) or region_of_hub(room.Name)
+    if hub then
+        return hub
+    end
+    -- A side room's way out goes back to the room before it
+    -- (ReturnToPreviousRoom; the game picks it with GetPreviousRoom as the
+    -- door is used): by the region, if that was the hub, else "Back".
+    if door.ReturnToPreviousRoom then
+        local previous = call("GetPreviousRoom", global("CurrentRun"))
+        return type(previous) == "table" and region_of_hub(previous.Name) or t("exit.back")
+    end
+    -- One of Ephyra's side rooms, whose small reward the game hides (a
+    -- door to another from one, or from a combat room).
+    if room.RoomSetName == "N_SubRooms" then
+        return t("exit.side_room")
     end
     if hidden_reward(door) then
         return t("reward.unknown")

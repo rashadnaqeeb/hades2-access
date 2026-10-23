@@ -740,3 +740,47 @@ test("a door back to a region's hub is named by the region", function()
     press(sim, "Left")
     eq(said(sim), "! Exits, City of Ephyra")
 end)
+
+test("Ephyra's return doors go back to the city; a side room's door hides its reward, as the game does", function()
+    local sim = setup()
+    room(sim, function(G)
+        G.MapState.OfferedExitDoors[11] = G.MapState.OfferedExitDoors[11]
+        G.MapState.OfferedExitDoors[11].Name = "EphyraExitDoorReturnNE"
+        G.MapState.OfferedExitDoors[11].ReturnToPreviousRoomName = "N_Hub"
+        G.MapState.OfferedExitDoors[11].HideRewardPreview = true
+        G.MapState.OfferedExitDoors[11].Room = { Name = "N_Combat22", RoomSetName = "N", ChosenRewardType = "MaxHealthDropBig" }
+        G.MapState.OfferedExitDoors[10].ReadyToUse = true
+        G.MapState.OfferedExitDoors[10].Room = { Name = "N_Sub09", RoomSetName = "N_SubRooms", ChosenRewardType = "RoomMoneyDrop" }
+    end)
+    press(sim, "M")
+    sim.host.tick(0.016, 0)
+    press(sim, "Left")
+    eq(said(sim), "! Exits, Side room, 1 of 2")
+    press(sim, "Down")
+    eq(said(sim), "! City of Ephyra, 2 of 2")
+end)
+
+test("a side room's way out says it goes back, or to the city when it came from there", function()
+    local sim = setup()
+    local previous = { Name = "N_Combat10" }
+    room(sim, function(G)
+        G.MapState.OfferedExitDoors[11].Name = "N_SubRoomDoorReturn"
+        G.MapState.OfferedExitDoors[11].ReturnToPreviousRoom = true
+        G.MapState.OfferedExitDoors[11].HideRewardPreview = true
+        G.MapState.OfferedExitDoors[11].Room = { Name = "N_Sub03", RoomSetName = "N_SubRooms" }
+        G.GetPreviousRoom = function()
+            return previous
+        end
+    end)
+    press(sim, "M")
+    sim.host.tick(0.016, 0)
+    press(sim, "Left")
+    eq(said(sim), "! Exits, Back")
+    press(sim, "Escape")
+    sim.host.tick(0.016, 0)
+    previous = { Name = "N_Hub" }
+    press(sim, "M")
+    sim.host.tick(0.016, 0)
+    press(sim, "Left")
+    eq(said(sim), "! Exits, City of Ephyra")
+end)
