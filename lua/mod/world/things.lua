@@ -241,6 +241,30 @@ local function hidden_reward(door)
     return ok and hidden == true
 end
 
+-- Whether an obstacle is a door: its data inherits from the game's ExitDoor.
+local function is_door(name)
+    local data = global("ObstacleData")
+    local seen = {}
+    while type(name) == "string" and not seen[name] do
+        if name == "ExitDoor" then
+            return true
+        end
+        seen[name] = true
+        local entry = type(data) == "table" and data[name] or nil
+        local parents = type(entry) == "table" and entry.InheritFrom or nil
+        if type(parents) ~= "table" then
+            return false
+        end
+        for i = 2, #parents do
+            if is_door(parents[i]) then
+                return true
+            end
+        end
+        name = parents[1]
+    end
+    return false
+end
+
 -- The region a hub room belongs to, by the game's name for it ("N_Hub":
 -- BiomeN, "City of Ephyra"), or nil for a room that is no hub.
 local function region_of_hub(room_name)
@@ -762,7 +786,15 @@ function things.name(id)
     local obstacles = type(state.ActiveObstacles) == "table" and state.ActiveObstacles or {}
     local enemies = global("ActiveEnemies")
     local object = obstacles[id] or (type(enemies) == "table" and enemies[id]) or nil
-    return type(object) == "table" and name_of(object) or nil
+    if type(object) ~= "table" then
+        return nil
+    end
+    -- A door the list leaves out is shut (closed behind the player, or not
+    -- on offer): named by its kind, as it no longer knows its room.
+    if is_door(object.Name) then
+        return locale.find("world", "name." .. object.Name) and t("name." .. object.Name) or t("exit.door")
+    end
+    return name_of(object)
 end
 
 return things

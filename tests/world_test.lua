@@ -784,3 +784,19 @@ test("a side room's way out says it goes back, or to the city when it came from 
     press(sim, "Left")
     eq(said(sim), "! Exits, City of Ephyra")
 end)
+
+test("coming near a shut door names it by its kind, not its internal name", function()
+    local sim = setup()
+    room(sim, function(G, place)
+        G.ObstacleData = { ExitDoor = {}, N_SubRoomDoor = { InheritFrom = { "ExitDoor" } },
+            EphyraExitDoor = { InheritFrom = { "ExitDoor" } } }
+        G.MapState.ActiveObstacles[35] = place(35, 0, 800, { Name = "N_SubRoomDoor", UseText = "UseExitDoorWhileLocked" })
+        G.MapState.ActiveObstacles[36] = place(36, 0, 900, { Name = "EphyraExitDoor", UseText = "UseExitDoorWhileLocked" })
+    end)
+    world_text(sim)
+    ui.TEXT.UseExitDoorWhileLocked = { "Proceed?" }
+    sim.G.ShowUseButton(35, { UseText = "UseExitDoorWhileLocked" })
+    eq(said(sim), "Side room, Proceed?")
+    sim.G.ShowUseButton(36, { UseText = "UseExitDoorWhileLocked" })
+    eq(said(sim), "Exit, Proceed?")
+end)
