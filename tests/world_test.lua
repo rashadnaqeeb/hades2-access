@@ -457,6 +457,29 @@ test("Melinoë stands where the pathfinder's walk ends", function()
     eq(said(sim), "! Fountain")
 end)
 
+test("a thing usable only from a spot the walks stop short of is reached from the spot itself", function()
+    local sim = setup()
+    room(sim)
+    -- Every walk ends 30 units off its spot; the fountain is usable only
+    -- from the first spot, 80 units toward the hero from it.
+    sim.G.Hades2AccessNative.path = function(_, x, y)
+        return 1, x + 30, y + 10
+    end
+    sim.G.Teleport = function(args)
+        sim.at[HERO] = { X = args.OffsetX, Y = args.OffsetY }
+        local exact = math.abs(args.OffsetX) < 0.5 and math.abs(args.OffsetY - 220) < 0.5
+        sim.G.SessionMapState.ActiveUseTarget = exact and { ObjectId = 30 } or nil
+        sim.calls[#sim.calls + 1] = { name = "Teleport", args = args }
+    end
+    press(sim, "M")
+    sim.host.tick(0.016, 0)
+    press(sim, "Return")
+    local last = ui.last_call(sim, "Teleport")
+    eq(string.format("%.0f %.0f", last.OffsetX, last.OffsetY), "0 220")
+    eq(said(sim), "! Fountain")
+    ok(not sim.logged[#sim.logged]:find("not the use target", 1, true), sim.logged[#sim.logged])
+end)
+
 test("stands on a floor trap come after those clear of it", function()
     local sim = setup()
     room(sim)

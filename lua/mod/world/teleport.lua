@@ -27,7 +27,8 @@
 -- to pick the use target; the first stand where the thing becomes it is
 -- kept. A thing that cannot be used (an urn) is reached at the first stand.
 -- If the thing never becomes the use target within the stands tried, the
--- player stands at the first.
+-- spots those walks stopped short of are tried themselves; failing those
+-- too, the player stands at the first stand.
 --
 -- Floor traps: stands clear of the floor traps (lava tiles, oil, spike
 -- pads, brambles, steam vents; anything blocking once units count, by its
@@ -286,6 +287,9 @@ local function stands(hero, found, limit, hop)
         end
         local at, was_asked = stand(hero, spot, hop)
         asked = asked + (was_asked and 1 or 0)
+        if at and at ~= spot then
+            at.spot = spot
+        end
         local key = at and (tostring(at.X) .. "," .. tostring(at.Y))
         if at and not seen[key] then
             seen[key] = true
@@ -346,6 +350,22 @@ function teleport.to(id, done)
                 if use_target() == id then
                     done("reached")
                     return
+                end
+            end
+            -- A walk stops short of its spot by up to ARRIVAL, which can be
+            -- short of a use point far out (an Ephyra side room's door,
+            -- usable only from 190 units straight out): the spots
+            -- themselves, free for her, are tried after.
+            for _, at in ipairs(found) do
+                local spot = at.spot
+                if spot and distance(spot, at) > 8 then
+                    Teleport({ Id = hero, OffsetX = spot.X, OffsetY = spot.Y })
+                    wait(SETTLE)
+                    if use_target() == id then
+                        log.info("teleport: reached from a spot the walk stopped short of")
+                        done("reached")
+                        return
+                    end
                 end
             end
             Teleport({ Id = hero, OffsetX = found[1].X, OffsetY = found[1].Y })
