@@ -214,6 +214,11 @@ ui.TEXT = {
     CostumeD = { "Draconic", "Scaly appearance." },
     Menu_Pin = { "{IP} PIN" },
     FamiliarShopScreen_Title = { "Familiar Bonds" },
+    MailboxScreen_Title = { "Gold Rewards" },
+    MailboxScreen_DeliveryTime = { "delivered in {$TempTextData.DeliveryTime} Whiles" },
+    CharonPoints = { "Obol Points" },
+    Menu_Order = { "{SL} ORDER" },
+    NeededPinResourceTooltip = { "Needed for a Forget-Me-Not" },
     FamiliarShopScreen_Hint = { "a familiar can grow mighty" },
     FamiliarShopUpgrade = { "{$TooltipData.UpgradeName} {#AltUpgradeFormat}{$TooltipData.AspectRarityText}" },
     FamiliarShop_Select = { "{SL} CHOOSE" },
@@ -307,6 +312,7 @@ function ui.setup()
     ui.music_player_functions(sim)
     ui.costume_functions(sim)
     ui.familiar_shop_functions(sim)
+    ui.mailbox_functions(sim)
     ui.run_history_functions(sim)
     G.Keywords = { Echo = "Echo" }
     G.ActiveScreens = {}
@@ -414,7 +420,7 @@ function ui.open_boon_info(sim)
         Components = {
             TitleText = { Id = 400 },
             RequirementsText = { Id = 401 },
-            CloseButton = { Id = 402, OnPressedFunctionName = "CloseBoonInfoScreen", X = 100, Y = 900 },
+            CloseButton = { Id = 402, OnPressedFunctionName = "CloseBoonInfoScreen", ControlHotkeys = { "Cancel" }, X = 100, Y = 900 },
             PageUp = { Id = 403, OnPressedFunctionName = "BoonInfoScreenPrevious", X = 100, Y = 100 },
             PageDown = { Id = 404, OnPressedFunctionName = "BoonInfoScreenNext", X = 100, Y = 800 },
         },
@@ -563,7 +569,7 @@ function ui.open_trait_tray(sim)
         screen.Components[key] = component
     end
     screen.Components = {
-        CloseButton = { Id = 2001, OnPressedFunctionName = "TraitTrayScreenClose", X = 1750, Y = 1000 },
+        CloseButton = { Id = 2001, OnPressedFunctionName = "TraitTrayScreenClose", ControlHotkeys = { "Cancel" }, X = 1750, Y = 1000 },
         ScrollLeft = { Id = 2002, OnPressedFunctionName = "TraitTrayScreenPrevCategory", X = 1600, Y = 1000 },
         ScrollRight = { Id = 2003, OnPressedFunctionName = "TraitTrayScreenNextCategory", X = 1650, Y = 1000 },
         CategoryTraitTray_Category_Traits = { Id = 2004, OnPressedFunctionName = "TraitTrayScreenSelectCategory",
@@ -761,7 +767,7 @@ function ui.open_keepsake_rack(sim)
         "InfoBoxStatLineRight", "InfoBoxFlavor", "LevelProgress" }) do
         G.CreateTextBox({ Id = part(key).Id, Text = " " })
     end
-    G.CreateTextBox({ Id = part("CloseButton", { OnPressedFunctionName = "KeepsakeScreenClose", X = 1700,
+    G.CreateTextBox({ Id = part("CloseButton", { OnPressedFunctionName = "KeepsakeScreenClose", ControlHotkeys = { "Cancel" }, X = 1700,
         Y = 1000 }).Id, Text = "Menu_Exit" })
     G.CreateTextBox({ Id = part("SaveFirstButton", { OnPressedFunctionName = "KeepsakeScreenSaveFirst", X = 1500,
         Y = 1000, Alpha = 0 }).Id, Text = "Menu_SaveKeepsake" })
@@ -920,7 +926,7 @@ function ui.open_altar(sim, view)
         G.CreateTextBox({ Id = part("UpgradeModeButton", { OnPressedFunctionName = "EnterUpgradeMode", X = 1500,
             Y = 1000 }).Id, Text = "MetaUpgradeMem_UpgradeMode" })
     end
-    G.CreateTextBox({ Id = part("CloseButton", { OnPressedFunctionName = "CloseMetaUpgradeCardScreen", X = 1700,
+    G.CreateTextBox({ Id = part("CloseButton", { OnPressedFunctionName = "CloseMetaUpgradeCardScreen", ControlHotkeys = { "Cancel" }, X = 1700,
         Y = 1000 }).Id, Text = "Menu_Exit" })
     -- The game puts its cursor on the first unlocked card, which hovers it.
     select(screen, screen.Components["1_1MetaUpgrade"])
@@ -971,7 +977,7 @@ function ui.open_weapon_shop(sim)
         G.ModifyTextBox({ Id = parts.InfoBoxDescription.Id, Text = button.Data.Name, UseDescription = true,
             FadeTarget = 1 })
     end
-    G.CreateTextBox({ Id = part("CloseButton", { OnPressedFunctionName = "CloseWeaponShopScreen", X = 1700,
+    G.CreateTextBox({ Id = part("CloseButton", { OnPressedFunctionName = "CloseWeaponShopScreen", ControlHotkeys = { "Cancel" }, X = 1700,
         Y = 1000 }).Id, Text = "Menu_Exit" })
     part("ScrollRight", { OnPressedFunctionName = "WeaponShopScreenNextCategory", X = 1650, Y = 1000 })
     G.CreateTextBox({ Id = screen.Components.ScrollRight.Id, Text = "Menu_NextCategory" })
@@ -1030,7 +1036,7 @@ function ui.open_aspects(sim)
         G.CreateTextBox({ Id = part(key .. "Value").Id, Text = record[2] })
     end
     G.CreateTextBox({ Id = part("SelectButton", { X = 1500, Y = 1000 }).Id, Text = "Menu_ChangeAspect" })
-    G.CreateTextBox({ Id = part("CloseButton", { OnPressedFunctionName = "CloseWeaponUpgradeScreen", X = 1700,
+    G.CreateTextBox({ Id = part("CloseButton", { OnPressedFunctionName = "CloseWeaponUpgradeScreen", ControlHotkeys = { "Cancel" }, X = 1700,
         Y = 1000 }).Id, Text = "Menu_Exit" })
     G.ActiveScreens.WeaponUpgradeScreen = screen
     G.ActiveScreenOrder[#G.ActiveScreenOrder + 1] = "WeaponUpgradeScreen"
@@ -1075,7 +1081,7 @@ function ui.open_costumes(sim)
         OpenedFrom = { Name = "FrogFamiliar" },
         ItemCategories = { FrogFamiliar = { "CostumeA", "CostumeB", "CostumeC", "CostumeD" } },
         Components = {
-            CloseButton = { Id = 9591, OnPressedFunctionName = "CloseFamiliarCostumeScreen", X = 1700, Y = 1000 },
+            CloseButton = { Id = 9591, OnPressedFunctionName = "CloseFamiliarCostumeScreen", ControlHotkeys = { "Cancel" }, X = 1700, Y = 1000 },
             PinButton = { Id = 9592, OnPressedFunctionName = "GhostAdminPinItem", X = 1500, Y = 1000 },
         } }
     G.CreateTextBox({ Id = 9591, Text = "Menu_Exit" })
@@ -1125,7 +1131,7 @@ function ui.open_familiar_shop(sim, read_only)
         ItemsPerPage = 5, OpenedFrom = { Name = "FrogFamiliar" },
         Components = {
             TitleText = { Id = 9691 }, HintText = { Id = 9692 },
-            CloseButton = { Id = 9693, OnPressedFunctionName = read_only and "CloseFamiliarShopScreen" or nil,
+            CloseButton = { Id = 9693, OnPressedFunctionName = read_only and "CloseFamiliarShopScreen" or nil, ControlHotkeys = { "Cancel" },
                 X = 1700, Y = 1000 },
             SelectButton = { Id = 9694, X = 1500, Y = 1000 },
         } }
@@ -1155,6 +1161,69 @@ function ui.open_familiar_shop(sim, read_only)
     end
     G.ActiveScreens.FamiliarShop = screen
     G.ActiveScreenOrder[#G.ActiveScreenOrder + 1] = "FamiliarShop"
+    return screen
+end
+
+-- The mailbox's hover, as the game's: it marks an order viewed.
+function ui.mailbox_functions(sim)
+    local G = sim.G
+    G.MailboxScreenMouseOverItem = function(button)
+        G.GameState.WorldUpgradesViewed[button.WorldUpgradeName] = true
+    end
+    G.HandleMailboxPurchase = function(_, button)
+        G.GameState.MailboxStatus = { [1] = button.Data }
+    end
+end
+
+-- The mailbox with 3 Obol Points: Ashes (1, viewed) and Psyche (2, unviewed,
+-- needed for a Forget-Me-Not), and Nightmare (5, too dear).
+function ui.open_mailbox(sim)
+    local G = sim.G
+    G.GameState.Resources = { CharonPoints = 3, MetaCardPointsCommon = 580, MemPointsCommon = 240 }
+    G.GameState.WorldUpgradesViewed = { Mailbox_MetaCardPointsCommon = true }
+    G.HasResources = function(costs)
+        for resource, amount in pairs(costs) do
+            if (G.GameState.Resources[resource] or 0) < amount then
+                return false
+            end
+        end
+        return true
+    end
+    G.GetResourceAmount = function(resource)
+        return G.GameState.Resources[resource] or 0
+    end
+    local screen = { Name = "MailboxScreen", KeepOpen = true, NumItems = 0, ScrollOffset = 0, ItemsPerPage = 5,
+        Components = {
+            TitleText = { Id = 9791 },
+            BasicResourceButton = { Id = 9792, X = 1600, Y = 100 },
+            SelectButton = { Id = 9793, X = 1500, Y = 1000 },
+            CloseButton = { Id = 9794, OnPressedFunctionName = "CloseMailboxScreen", ControlHotkeys = { "Cancel" }, X = 1700, Y = 1000 },
+        } }
+    G.CreateTextBox({ Id = 9791, Text = "MailboxScreen_Title" })
+    G.CreateTextBox({ Id = 9792, Text = 3 })
+    G.CreateTextBox({ Id = 9793, Text = "Menu_Order" })
+    G.CreateTextBox({ Id = 9794, Text = "Menu_Exit" })
+    local orders = {
+        { BuyName = "MetaCardPointsCommon", BuyAmount = 20, Cost = { CharonPoints = 1 }, DeliveryTime = 20 },
+        { BuyName = "MemPointsCommon", BuyAmount = 80, Cost = { CharonPoints = 2 }, DeliveryTime = 30, Pinned = true },
+        { BuyName = "WeaponPointsRare", BuyAmount = 2, Cost = { CharonPoints = 5 }, DeliveryTime = 100 },
+    }
+    for i, order in ipairs(orders) do
+        screen.NumItems = i
+        local button = { Id = 9700 + i, Data = order, Index = i, Screen = screen,
+            WorldUpgradeName = "Mailbox_" .. order.BuyName,
+            OnPressedFunctionName = "HandleMailboxPurchase", OnMouseOverFunctionName = "MailboxScreenMouseOverItem",
+            X = 734, Y = 335 + 118 * i }
+        screen.Components["PurchaseButton" .. i] = button
+        G.CreateTextBox({ Id = button.Id, Text = order.BuyName, LuaKey = "TempTextData", LuaValue = order })
+        G.CreateTextBox({ Id = button.Id, Text = "MailboxScreen_DeliveryTime", LuaKey = "TempTextData", LuaValue = order })
+        G.CreateTextBox({ Id = button.Id, Text = "MarketScreen_BuyAmount", LuaKey = "TempTextData", LuaValue = order })
+        if order.Pinned then
+            G.CreateTextBox({ Id = button.Id, Text = "NeededPinResourceTooltip", Color = { 0, 0, 0, 0 } })
+        end
+    end
+    G.ActiveScreens.MailboxScreen = screen
+    G.ActiveScreenOrder[#G.ActiveScreenOrder + 1] = "MailboxScreen"
     return screen
 end
 
@@ -1208,7 +1277,7 @@ function ui.open_shrine(sim)
     G.CreateTextBox({ Id = part("ActiveShrinePoints", { X = 100, Y = 800 }).Id, Text = "ShrineScreen_ActivePoints" })
     part("RankDown", { OnPressedFunctionName = "ShrineScreenRankDown" })
     part("RankUp", { OnPressedFunctionName = "ShrineScreenRankUp" })
-    G.CreateTextBox({ Id = part("CloseButton", { OnPressedFunctionName = "CloseShrineUpgradeScreen", X = 1700,
+    G.CreateTextBox({ Id = part("CloseButton", { OnPressedFunctionName = "CloseShrineUpgradeScreen", ControlHotkeys = { "Cancel" }, X = 1700,
         Y = 1000 }).Id, Text = "Menu_Exit" })
     for i, vow in ipairs(vows) do
         local button = part("ItemButton" .. i, { Data = vow, Screen = screen, X = 100 * i, Y = 100,
@@ -1271,8 +1340,8 @@ function ui.open_cosmetics(sim)
         screen.Components[key] = component
         return component
     end
-    G.CreateTextBox({ Id = part("CloseButton", { OnPressedFunctionName = "CloseCosmeticsShopScreen", X = 1700,
-        Y = 1000, Data = { OnPressedFunctionName = "CloseCosmeticsShopScreen" } }).Id, Text = "Menu_Exit" })
+    G.CreateTextBox({ Id = part("CloseButton", { OnPressedFunctionName = "CloseCosmeticsShopScreen", ControlHotkeys = { "Cancel" }, X = 1700,
+        Y = 1000, Data = { OnPressedFunctionName = "CloseCosmeticsShopScreen", ControlHotkeys = { "Cancel" } } }).Id, Text = "Menu_Exit" })
     -- As CosmeticShopUpdateVisibility: buttons for the page shown only.
     G.CosmeticShopUpdateVisibility = function(live)
         live.ButtonIds = {}
@@ -1323,7 +1392,7 @@ function ui.open_bounty_board(sim)
             OnPressedFunctionName = "StartPackagedBounty", OnMouseOverFunctionName = "MouseOverBounty", X = 100, Y = 100 * i }
         G.CreateTextBox({ Id = 9500 + i, Text = data.Text or data.Name })
     end
-    screen.Components.CloseButton = { Id = 9510, OnPressedFunctionName = "CloseBountyBoardScreen", X = 1700, Y = 1000 }
+    screen.Components.CloseButton = { Id = 9510, OnPressedFunctionName = "CloseBountyBoardScreen", ControlHotkeys = { "Cancel" }, X = 1700, Y = 1000 }
     G.CreateTextBox({ Id = 9510, Text = "Menu_Exit" })
     G.WeaponShopUpdateVisibility = function(live)
         sim.calls[#sim.calls + 1] = { name = "WeaponShopUpdateVisibility", args = live.ScrollOffset }
@@ -1352,7 +1421,7 @@ function ui.open_ghost_admin(sim)
         Components = {
             Category1 = { Id = 9601, OnPressedFunctionName = "GhostAdminSelectCategory", X = 100, Y = 50 },
             Category2 = { Id = 9602, OnPressedFunctionName = "GhostAdminSelectCategory", X = 200, Y = 50 },
-            CloseButton = { Id = 9603, OnPressedFunctionName = "CloseGhostAdminScreen", X = 1700, Y = 1000 },
+            CloseButton = { Id = 9603, OnPressedFunctionName = "CloseGhostAdminScreen", ControlHotkeys = { "Cancel" }, X = 1700, Y = 1000 },
         } }
     G.CreateTextBox({ Id = 9603, Text = "Menu_Exit" })
     for i, data in ipairs(items) do
@@ -1396,7 +1465,7 @@ function ui.open_quest_log(sim)
             OnPressedFunctionName = i == 1 and "CashOutQuest" or nil, OnMouseOverFunctionName = "MouseOverQuest" }
         G.CreateTextBox({ Id = 9700 + i, Text = data.Name })
     end
-    screen.Components.CloseButton = { Id = 9710, OnPressedFunctionName = "CloseQuestLogScreen", X = 1700, Y = 1000 }
+    screen.Components.CloseButton = { Id = 9710, OnPressedFunctionName = "CloseQuestLogScreen", ControlHotkeys = { "Cancel" }, X = 1700, Y = 1000 }
     G.CreateTextBox({ Id = 9710, Text = "Menu_Exit" })
     G.QuestLogUpdateVisibility = function(live)
         sim.calls[#sim.calls + 1] = { name = "QuestLogUpdateVisibility", args = live.ScrollOffset }
@@ -1507,7 +1576,7 @@ function ui.open_codex(sim)
     local screen = { Name = "Codex", KeepOpen = true, MaxVisibleEntries = 1, UnlockedChapterNames = { "ChthonicGods", "EnemiesUW" } }
     screen.Components = {
         RelationshipBarHint = { Id = 9790 },
-        CloseButton = { Id = 9791, OnPressedFunctionName = "CloseCodexScreen", X = 1700, Y = 1000 },
+        CloseButton = { Id = 9791, OnPressedFunctionName = "CloseCodexScreen", ControlHotkeys = { "Cancel" }, X = 1700, Y = 1000 },
         ScrollRight = { Id = 9792, OnPressedFunctionName = "CodexNextChapter", X = 1600, Y = 1000 },
         ScrollDown = { Id = 9793, OnPressedFunctionName = "CodexScrollDown", X = 300, Y = 900 },
         ChthonicGods = { Id = 9794, ChapterName = "ChthonicGods", OnPressedFunctionName = "CodexOpenChapter", X = 300, Y = 100 },
@@ -1620,7 +1689,7 @@ function ui.open_inventory(sim, args)
             { Name = "InventoryScreen_LineHistoryTab", OpenFunctionName = "InventoryScreenDisplayLineHistory" },
         },
         Components = {
-            CloseButton = { Id = 9591, OnPressedFunctionName = "CloseInventoryScreen", X = 1700, Y = 1000 },
+            CloseButton = { Id = 9591, OnPressedFunctionName = "CloseInventoryScreen", ControlHotkeys = { "Cancel" }, X = 1700, Y = 1000 },
             ScrollRight = { Id = 9592, OnPressedFunctionName = "InventoryScreenNextCategory", X = 1600, Y = 1000 },
         },
     }
@@ -1703,7 +1772,7 @@ function ui.open_market(sim)
             } },
         },
         Components = {
-            CloseButton = { Id = 9491, OnPressedFunctionName = "CloseMarketScreen", X = 1700, Y = 1000 },
+            CloseButton = { Id = 9491, OnPressedFunctionName = "CloseMarketScreen", ControlHotkeys = { "Cancel" }, X = 1700, Y = 1000 },
             ScrollRight = { Id = 9492, OnPressedFunctionName = "MarketScreenNextCategory", X = 1600, Y = 1000 },
         },
     }
@@ -1753,7 +1822,7 @@ function ui.open_music_player(sim)
     local screen = { Name = "MusicPlayer", KeepOpen = true, ItemsPerPage = 1, ScrollOffset = 0, ButtonIds = {},
         AvailableItems = { G.WorldUpgradeData.SongA, G.WorldUpgradeData.SongB, G.WorldUpgradeData.SongC },
         Components = {
-            CloseButton = { Id = 9291, OnPressedFunctionName = "CloseMusicPlayerScreen", X = 1700, Y = 1000 },
+            CloseButton = { Id = 9291, OnPressedFunctionName = "CloseMusicPlayerScreen", ControlHotkeys = { "Cancel" }, X = 1700, Y = 1000 },
             ShuffleButton = { Id = 9292, OnPressedFunctionName = "MusicPlayerShuffle", X = 1600, Y = 1000 },
         } }
     G.CreateTextBox({ Id = 9291, Text = "Menu_Exit" })
@@ -1864,7 +1933,7 @@ function ui.open_run_history(sim)
     local screen = { Name = "RunHistory", KeepOpen = true, NumItems = 3, ItemsPerPage = 2, ScrollOffset = 0,
         ButtonName = "RunButton", ActiveCategoryIndex = 1, MaxVisibleRunDataEntries = 3, IconIds = {},
         ItemCategories = { { Name = "TraitTray_Category_Traits" }, { Name = "TraitTray_Category_ShrineUpgrades", Vows = true } },
-        Components = { CloseButton = { Id = 9091, OnPressedFunctionName = "CloseRunHistoryScreen", X = 1700, Y = 1000 } } }
+        Components = { CloseButton = { Id = 9091, OnPressedFunctionName = "CloseRunHistoryScreen", ControlHotkeys = { "Cancel" }, X = 1700, Y = 1000 } } }
     G.CreateTextBox({ Id = 9091, Text = "Menu_Exit" })
     for i, key in ipairs({ "TimeText", "RunDataTitle1", "RunDataValue1", "RunDataTitle2", "RunDataValue2",
         "RunDataTitle3", "RunDataValue3" }) do
@@ -1926,7 +1995,7 @@ function ui.open_game_stats(sim)
         SortInReverse = { FastestTimeUnderworld = true, FastestTimeSurface = true },
         Components = {
             ChangeSortMode = { Id = 9001, OnPressedFunctionName = "GameStatsChangeSortMode", X = 1500, Y = 1000 },
-            CloseButton = { Id = 9002, OnPressedFunctionName = "CloseGameStatsScreen", X = 1700, Y = 1000 },
+            CloseButton = { Id = 9002, OnPressedFunctionName = "CloseGameStatsScreen", ControlHotkeys = { "Cancel" }, X = 1700, Y = 1000 },
         } }
     G.CreateTextBox({ Id = 9001, Text = "Menu_Sort" })
     G.CreateTextBox({ Id = 9002, Text = "Menu_Exit" })

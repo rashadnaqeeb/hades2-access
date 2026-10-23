@@ -22,14 +22,13 @@ test("the tray announces its tab and reads each item from its pin, the HUD's fir
     eq(sim.spoken[#sim.spoken], "! 0 Earth, 2 Water, 1 Air, 0 Fire, 0 Aether, 4 of 4")
 end)
 
-test("the tray's buttons leave out the tab buttons", function()
+test("the tray's buttons leave out the tab and Exit buttons", function()
     local sim = setup()
     ui.open_trait_tray(sim)
     sim.host.tick(0.016, 0)
     press(sim, "Right")
-    eq(sim.spoken[#sim.spoken], "! Escape EXIT, button")
-    press(sim, "Down")
-    eq(sim.spoken[#sim.spoken], "! Escape EXIT, button")
+    eq(sim.spoken[#sim.spoken], "Aspect of A, Rank V, Strikes are faster. Attack Speed: +40%, Swift as night. 1 of 4",
+        "no column of buttons beside the items")
 end)
 
 test("Tab and Shift+Tab press the game's MenuRight and MenuLeft, the player's way", function()

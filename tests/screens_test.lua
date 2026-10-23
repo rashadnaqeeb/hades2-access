@@ -224,7 +224,31 @@ test("Home and End go to the top and bottom of a screen", function()
     ui.open_keepsake_rack(sim)
     sim.host.tick(0.016, 0)
     press(sim, "End")
-    eq(sim.spoken[#sim.spoken], "! Escape EXIT, button")
+    eq(sim.spoken[#sim.spoken], "! (Empty Slot), Give someone a gift to earn this Keepsake.")
     press(sim, "Home")
     eq(sim.spoken[#sim.spoken]:sub(1, 15), "! Gorgon Amulet")
+end)
+
+test("the fallback leaves out a screen's Exit, but keeps a choice bound to Cancel", function()
+    local sim = setup()
+    local G = sim.G
+    ui.TEXT.TradeScreen_Decline = { "{CN} DECLINE" }
+    G.ActiveScreens.UnadaptedScreen = {
+        Name = "UnadaptedScreen",
+        KeepOpen = true,
+        Components = {
+            Accept = { Id = 50, OnPressedFunctionName = "Accept", X = 10, Y = 100 },
+            Decline = { Id = 51, OnPressedFunctionName = "Decline", ControlHotkeys = { "Cancel" }, X = 20, Y = 100 },
+            CloseButton = { Id = 52, OnPressedFunctionName = "Close", ControlHotkeys = { "Cancel" }, X = 30, Y = 100 },
+        },
+    }
+    G.ActiveScreenOrder[1] = "UnadaptedScreen"
+    G.CreateTextBox({ Id = 50, Text = "Boon_Rare" })
+    G.CreateTextBox({ Id = 51, Text = "TradeScreen_Decline" })
+    G.CreateTextBox({ Id = 52, Text = "Menu_Exit" })
+    sim.host.tick(0.016, 0)
+    press(sim, "Down")
+    eq(sim.spoken[#sim.spoken], "! Escape DECLINE, button, 2 of 2")
+    press(sim, "Down")
+    eq(sim.spoken[#sim.spoken], "! Escape DECLINE, button, 2 of 2", "Exit is left out")
 end)

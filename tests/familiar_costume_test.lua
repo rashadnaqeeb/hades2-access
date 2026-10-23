@@ -26,7 +26,7 @@ test("the worn costume is equipped; one for sale says its price, new and can't a
     press(sim, "Down")
     eq(said(sim), "! Draconic, 3400 Kudos, can't afford, Scaly appearance. 4 of 4")
     press(sim, "Down")
-    eq(said(sim), "! Escape EXIT, button", "the pin button is left out")
+    eq(said(sim), "! Draconic, 3400 Kudos, can't afford, Scaly appearance. 4 of 4", "the pin and Exit buttons are left out")
 end)
 
 test("Enter switches to a bought costume", function()

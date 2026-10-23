@@ -40,7 +40,7 @@ test("below the cards: the Grasp, the sets in a row, then the buttons", function
     press(sim, "Right")
     eq(said(sim), "! Set 2, current, 2 of 2")
     press(sim, "Down")
-    eq(said(sim), "! Enter INSIGHTS, button, 1 of 2")
+    eq(said(sim), "! Enter INSIGHTS, button", "Exit is left out")
 end)
 
 test("activating a card says whether it is active and the Grasp in use", function()

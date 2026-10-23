@@ -10,6 +10,12 @@
 --
 -- Adapters use fallback.buttons for the plain buttons beside what they
 -- read themselves.
+--
+-- A screen's Exit or Close button is left out (decision, player): it is
+-- bound to the game's Cancel control, so Escape, Backspace or the
+-- controller's B already does what it does. A button bound to Cancel that
+-- is a choice of its own (Nemesis's Decline, the end of a run's Continue)
+-- stays.
 
 local controls = require("core.graph.controls")
 local game = require("mod.ui.game")
@@ -98,6 +104,27 @@ function fallback.button(name, key, component, options)
     return controls.button(fields)
 end
 
+-- The texts of buttons that only close their screen.
+local CLOSE_TEXTS = { Menu_Exit = true, Menu_Close = true, Menu_CloseSubmenu = true }
+
+-- Whether a component is the screen's Exit button: bound to Cancel, and
+-- saying it closes.
+function fallback.is_exit(component)
+    local cancel = false
+    for _, control in ipairs(type(component.ControlHotkeys) == "table" and component.ControlHotkeys or {}) do
+        cancel = cancel or control == "Cancel"
+    end
+    if not cancel then
+        return false
+    end
+    for _, box in ipairs(textboxes.boxes(component.Id)) do
+        if CLOSE_TEXTS[box.text] then
+            return true
+        end
+    end
+    return false
+end
+
 -- The screen's pressable buttons in reading order, as { key, control }
 -- entries for a list or a column. options: skip(key, component) to leave
 -- some out (those an adapter reads itself), hover (as for button).
@@ -105,7 +132,8 @@ function fallback.buttons(screen, name, options)
     options = options or {}
     local entries = {}
     for _, entry in ipairs(game.reading_order(screen, function(key, component)
-        return game.pressable(component) and not (options.skip and options.skip(key, component))
+        return game.pressable(component) and not fallback.is_exit(component)
+            and not (options.skip and options.skip(key, component))
     end)) do
         entries[#entries + 1] = {
             key = tostring(entry.key),

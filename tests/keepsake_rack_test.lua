@@ -37,7 +37,8 @@ test("rows keep the column, a shorter row taking its last slot, then the buttons
     eq(said(sim), "! Gorgon Amulet, Rank III, Athena may appear. Clear 2 Encounters with this to rank up! Inactive")
     press(sim, "Down")
     press(sim, "Down")
-    eq(said(sim), "! Escape EXIT, button", "prioritize is the game's control alone")
+    eq(said(sim), "! (Empty Slot), Give someone a gift to earn this Keepsake.",
+        "nothing below: prioritize is the game's control alone, and Exit is left out")
 end)
 
 test("Enter equips a keepsake; prioritizing with the game's control is announced", function()

@@ -12,5 +12,5 @@ test("the cauldron counts only the tabs the game shows, and reads each incantati
     press(sim, "Down")
     eq(sim.spoken[#sim.spoken], "! Doomed Beckoning, cast, Beseech Moros. 2 of 2")
     press(sim, "Down")
-    eq(sim.spoken[#sim.spoken], "! Escape EXIT, button", "the tab buttons are left out")
+    eq(sim.spoken[#sim.spoken], "! Doomed Beckoning, cast, Beseech Moros. 2 of 2", "the tab and Exit buttons are left out")
 end)

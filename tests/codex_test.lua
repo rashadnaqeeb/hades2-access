@@ -48,7 +48,5 @@ test("a foe's chapter reads its vanquished count; the chapter and scroll buttons
     eq(sim.spoken[#sim.spoken - 1], "! Underworld Threats, tab, 2 of 2")
     eq(said(sim), "Wretched Shade, — vanquished: 5, new, A shade.")
     press(sim, "Down")
-    eq(said(sim), "! Escape EXIT, button")
-    press(sim, "Down")
-    eq(said(sim), "! Escape EXIT, button")
+    eq(said(sim), "Wretched Shade, — vanquished: 5, new, A shade.", "nothing below: no chapter, scroll or Exit button")
 end)
