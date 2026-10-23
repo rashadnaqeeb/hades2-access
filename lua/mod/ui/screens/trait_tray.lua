@@ -25,6 +25,17 @@
 -- hovers (screen.MouseOverButton, where it puts its cursor on opening a
 -- tab) takes its pin down again, so landing there hovers nothing.
 --
+-- During a run (not at the Crossroads, where none of it applies), before
+-- the game's tabs comes one of the mod's own, Status: the run's state as
+-- the HUD shows it (mod.ui.run_status), each line read live. The game
+-- knows nothing of it: it is open while status_open names this tray,
+-- during which the game shows its first tab. The tray opens on it (the
+-- game's own first tab is beneath). Shift+Tab or the left bumper from the
+-- game's first tab opens it; Tab or the right bumper from the game's last
+-- tab opens it too, while the game wraps to its first tab beneath. From
+-- it, Tab or the right bumper shows the game's first tab, already there,
+-- and Shift+Tab or the left bumper lets the game wrap to its last.
+--
 -- On the Boons tabs the element counts panel is a line after the items,
 -- read from the hero's counts: the game's text for it only spaces them out.
 -- The buttons beside them are close and, for a hex or a familiar with
@@ -35,6 +46,7 @@ local fallback = require("mod.ui.screens.fallback")
 local game = require("mod.ui.game")
 local info = require("mod.ui.info")
 local message = require("core.message")
+local run_status = require("mod.ui.run_status")
 local tabs = require("mod.ui.tabs")
 local textboxes = require("mod.textboxes")
 
@@ -44,10 +56,64 @@ local adapter = { name = "TraitTrayScreen" }
 local TRAIT_TABS = { TraitTrayShowTraits = true, TraitTrayShowOverflowTraits = true }
 
 local switching = tabs.switching(adapter.name, { "TraitTrayScreenShowCategory" })
-adapter.load = switching.load
 adapter.ready = switching.ready
+
+local status_open = nil -- the instance key of the tray showing Status
+local opened = nil -- the instance key of the tray seen last, to open each new one on Status
+
+function adapter.load(host)
+    switching.load(host)
+    status_open, opened = nil, nil
+end
+
+local function showing_status(screen)
+    return run_status.available() and status_open ~= nil
+        and status_open == game.instance_key(adapter.name, screen)
+end
+
+-- The game's tab, counted after Status when there is a run.
 function adapter.tab(screen)
-    return tabs.tab(screen)
+    local tab = tabs.tab(screen)
+    if not tab then
+        return nil
+    end
+    if not run_status.available() then
+        return tab
+    end
+    local instance = game.instance_key(adapter.name, screen)
+    if opened ~= instance then
+        opened, status_open = instance, instance
+    end
+    if showing_status(screen) then
+        return { key = "status", label = message.t("tray.status"), index = 1, count = tab.count + 1 }
+    end
+    tab.index, tab.count = tab.index + 1, tab.count + 1
+    return tab
+end
+
+function adapter.switch_tab(screen, direction)
+    if not run_status.available() then
+        return false
+    end
+    if showing_status(screen) then
+        status_open = nil
+        -- Right: the game's first tab is already shown. Left: the game
+        -- wraps from it to its last.
+        return direction > 0
+    end
+    local tab = tabs.tab(screen)
+    if not tab then
+        return false
+    end
+    if direction < 0 and tab.index == 1 then
+        status_open = game.instance_key(adapter.name, screen)
+        return true
+    elseif direction > 0 and tab.index == tab.count then
+        -- The game wraps to its first tab beneath Status.
+        status_open = game.instance_key(adapter.name, screen)
+        return false
+    end
+    return false
 end
 
 local function trait_tab(screen)
@@ -181,7 +247,21 @@ local function skip_button(key, component)
         or (type(key) == "string" and key:find("^Category") ~= nil)
 end
 
+-- Each line read afresh whenever it is spoken, and spoken again when it
+-- changes while the cursor is on it (a value part, which is live).
+local function build_status(b)
+    for _, line in ipairs(run_status.LINES) do
+        if line.read() then
+            b:add("status:" .. line.key, controls.make("text", { value = line.read }))
+        end
+    end
+end
+
 function adapter.build(screen, b, name)
+    if showing_status(screen) then
+        build_status(b)
+        return
+    end
     local entries = {}
     for _, entry in ipairs(items(screen)) do
         local key, id = entry.key, entry.component.Id

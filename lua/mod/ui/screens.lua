@@ -59,6 +59,12 @@
 --            while it is, Escape, Backspace and the controller's right
 --            face button call back instead of reaching the game (optional)
 --   back     function(screen): closes the inner view (with view)
+--   switch_tab  function(screen, direction) -> true when the adapter
+--            switched the tab itself (a tab of the mod's own beside the
+--            game's, as the boon tray's status), else false to let the
+--            game's MenuLeft or MenuRight do it; direction is 1 or -1.
+--            While a screen with one has the cursor, the bumpers come to
+--            the mod too, so they reach its tabs (optional)
 -- `screen` is the game's live screen table, looked up afresh each time.
 --
 -- The mod also opens screens of its own (the teleport list), at most one
@@ -102,6 +108,7 @@ local focused_key = nil
 local focused_tabs = false -- whether the focused screen has tabs
 local focused_controls = nil -- the focused screen's game_controls
 local focused_back = nil -- closes the focused screen's inner view, while one is open
+local focused_switch = nil -- the focused screen's own tab switching, if it has any
 -- Navigator screens are game screen instances, or one tab of one.
 local open = {} -- navigator key -> instance key, for screens given the cursor
 local introduced = {} -- navigator key -> true once announced
@@ -151,6 +158,10 @@ local function game_screen(name, screen, adapter)
             if current then
                 adapter.back(current)
             end
+        end or nil,
+        switch_tab = adapter.switch_tab and function(direction)
+            local current = live()
+            return current ~= nil and adapter.switch_tab(current, direction) == true
         end or nil,
         -- first: whether the screen itself is new, not only the tab.
         title = function(first)
@@ -370,6 +381,7 @@ function screens.tick()
         focused_tabs = focused.tabbed
         focused_controls = focused.game_controls
         focused_back = focused.back
+        focused_switch = focused.switch_tab
         if focused.key ~= focused_key and not introduced[focused.key] then
             introduced[focused.key] = true
             speak_title(focused)
@@ -381,6 +393,7 @@ function screens.tick()
         focused_tabs = false
         focused_controls = nil
         focused_back = nil
+        focused_switch = nil
         nav:attach(nil)
     end
     nav:tick(frame)
@@ -410,6 +423,9 @@ function screens.categories()
             return { "own", "ui", "global" }
         end
         local categories = focused_tabs and { "tabs", "ui", "global" } or { "ui", "global" }
+        if focused_tabs and focused_switch then
+            table.insert(categories, 1, "own_tabs")
+        end
         if focused_back then
             table.insert(categories, 1, "view")
         end
@@ -471,12 +487,25 @@ function screens.load(input, host)
         input.press_key("Escape")
     end)
     -- Tab and Shift+Tab switch tabs as the game's bumpers do.
+    local function switch(direction)
+        if not (focused_switch and focused_switch(direction)) then
+            game_controls.press(direction > 0 and "MenuRight" or "MenuLeft")
+        end
+    end
     action(input, "ui.next_tab", { "Tab" }, function()
-        game_controls.press("MenuRight")
+        switch(1)
     end, false, "tabs")
     action(input, "ui.previous_tab", { "Shift+Tab" }, function()
-        game_controls.press("MenuLeft")
+        switch(-1)
     end, false, "tabs")
+    -- The bumpers, on a screen with tabs of the mod's own; the game's
+    -- tabs are still switched by pressing its controls.
+    action(input, "ui.next_tab_pad", { "PadRightShoulder" }, function()
+        switch(1)
+    end, false, "own_tabs")
+    action(input, "ui.previous_tab_pad", { "PadLeftShoulder" }, function()
+        switch(-1)
+    end, false, "own_tabs")
     -- The mod's own screen closes as the game's screens go back.
     action(input, "own.close", { "Escape", "Backspace", "PadEast" }, screens.close, false, "own")
     -- An adapter's inner view closes with the same keys.

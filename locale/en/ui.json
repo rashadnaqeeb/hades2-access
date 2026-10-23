@@ -81,5 +81,11 @@
   "history.rank": "rank {n}",
   "stats.sorted_by": "sorted by {name}",
   "stats.record": "record",
-  "state.ordered": "ordered"
+  "state.ordered": "ordered",
+  "tray.status": "Status",
+  "status.amount": "{current}/{max}",
+  "status.primed": "{n} primed",
+  "status.rerolls": "Rerolls {n}",
+  "status.transforms": "Transforms {amount}",
+  "status.death_defiance": "{max|Death Defiance|Death Defiances} {amount}"
 }
